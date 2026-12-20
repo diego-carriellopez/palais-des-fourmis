@@ -1,0 +1,10 @@
+# Niveau d'essai du format v2 : deux étages (RC et 1), 12 x 8.
+# ÉTAGE x,y type contenu   (x = colonne, y = ligne)
+depart RC 2,6                 # juste au-dessus des deux cases d'entrée E
+RC 2,2 coffre petite-cle      # ouvre la porte rouge RC 5,2
+RC 8,2 fourmi2 fleche:10
+RC 8,6 pot piece
+1 3,2 fourmi3 coeur
+1 2,5 pot grande-cle          # ouvre la porte noire 1 7,2
+1 7,5 pot magie
+lien escalier RC 8,4 <-> 1 8,4

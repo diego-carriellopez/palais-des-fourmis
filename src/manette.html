@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test de manette — Palais des fourmis</title>
+<style>
+  :root { --bg:#15161a; --panel:#22242b; --line:#3a3d47; --text:#eceae4; --dim:#9a9890; --on:#f2b53a; --ok:#6cc070; --bad:#e0604f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:18px/1.4 system-ui, sans-serif; padding:16px; }
+  h1 { font-size:26px; margin:0 0 8px; }
+  .warn { background:var(--bad); color:#fff; padding:12px 16px; border-radius:10px; font-size:20px; margin:8px 0; }
+  .wait { font-size:34px; text-align:center; padding:60px 20px; border:3px dashed var(--line); border-radius:16px; margin:16px 0; }
+  .pad { background:var(--panel); border-radius:14px; padding:14px; margin:12px 0; }
+  .meta { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:20px; }
+  .meta b { color:var(--dim); font-weight:normal; }
+  .meta code { font-size:20px; word-break:break-all; }
+  .std { color:var(--ok); } .nostd { color:var(--bad); }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; margin-top:12px; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; flex:1 1 420px; align-content:flex-start; }
+  .b { width:62px; height:62px; border-radius:50%; border:3px solid var(--line); display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:22px; font-weight:bold; }
+  .b small { font-size:12px; font-weight:normal; color:var(--dim); }
+  .b.on { background:var(--on); border-color:var(--on); color:#111; }
+  .b.on small { color:#111; }
+  .axes { flex:1 1 300px; }
+  .ax { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:18px; }
+  .ax .bar { position:relative; flex:1; height:26px; background:#111; border:2px solid var(--line); border-radius:6px; overflow:hidden; }
+  .ax .bar i { position:absolute; top:0; bottom:0; background:var(--on); }
+  .ax .bar::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--dim); }
+  .ax span { width:70px; text-align:right; font-variant-numeric:tabular-nums; }
+  svg { width:100%; max-width:520px; display:block; margin:0 auto; }
+  svg .k { fill:#2e3139; stroke:#5a5e6a; stroke-width:2; }
+  svg .k.on { fill:var(--on); stroke:#fff; }
+  svg .k.on + text { fill:#111; font-weight:bold; }
+  svg text { fill:var(--dim); font-size:13px; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+  .tools { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  button { font-size:22px; padding:14px 22px; border-radius:12px; border:0; background:var(--on); color:#111; font-weight:bold; }
+  #copied { font-size:20px; color:var(--ok); }
+  #log { background:var(--panel); border-radius:14px; padding:10px 14px; font:16px/1.5 ui-monospace, monospace; min-height:60px; }
+  textarea { width:100%; height:160px; font:14px monospace; background:#111; color:var(--text); border:1px solid var(--line); border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<h1>Test de manette</h1>
+<div id="secure"></div>
+<div id="wait" class="wait">Appuie sur un bouton de la manette</div>
+<div id="pads"></div>
+<div class="tools">
+  <button id="copy">Copier le relevé</button>
+  <span id="copied"></span>
+</div>
+<textarea id="report" readonly></textarea>
+<h2>Journal</h2>
+<div id="log"></div>
+<script>
+(function () {
+  "use strict";
+  // Standard mapping (W3C): index -> drawing position.
+  var NAMES = ["bas", "droite", "gauche", "haut", "bumper G", "bumper D", "gâchette G", "gâchette D",
+               "select", "start", "stick G", "stick D", "croix haut", "croix bas", "croix gauche", "croix droite", "home"];
+  // [index, shape, x, y, w, h] — rect for bumpers/triggers/select/start, circle otherwise (w = radius).
+  var LAYOUT = [
+    [6, "r", 70, 8, 90, 26], [7, "r", 360, 8, 90, 26],
+    [4, "r", 70, 40, 90, 22], [5, "r", 360, 40, 90, 22],
+    [12, "r", 103, 92, 24, 30], [13, "r", 103, 148, 24, 30], [14, "r", 73, 122, 30, 26], [15, "r", 127, 122, 30, 26],
+    [3, "c", 405, 95, 17], [0, "c", 405, 165, 17], [2, "c", 370, 130, 17], [1, "c", 440, 130, 17],
+    [8, "r", 205, 100, 36, 18], [9, "r", 279, 100, 36, 18], [16, "c", 260, 140, 14],
+    [10, "c", 185, 195, 26], [11, "c", 335, 195, 26]
+  ];
+  var SHORT = { 0: "0", 1: "1", 2: "2", 3: "3", 4: "LB 4", 5: "RB 5", 6: "LT 6", 7: "RT 7", 8: "sel", 9: "start",
+                10: "L3", 11: "R3", 12: "12", 13: "13", 14: "14", 15: "15", 16: "home" };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var logLines = [];
+  var prev = {};   // gamepad index -> {buttons:[bool], axes:[sign]}
+  var views = {};  // gamepad index -> DOM refs
+
+  if (!window.isSecureContext) {
+    $("secure").innerHTML = '<div class="warn">Page non sécurisée (isSecureContext = false) : Chrome cache la manette. Ouvre la page en https://…:8443/manette.html</div>';
+  }
+  if (!navigator.getGamepads) {
+    $("secure").innerHTML += '<div class="warn">navigator.getGamepads n\'existe pas dans ce navigateur.</div>';
+  }
+
+  function log(msg) {
+    var t = new Date().toLocaleTimeString("fr-FR");
+    logLines.unshift(t + "  " + msg);
+    if (logLines.length > 20) logLines.length = 20;
+    $("log").textContent = logLines.join("\n");
+    $("log").style.whiteSpace = "pre";
+  }
+
+  function svgPad() {
+    var s = '<svg viewBox="0 0 520 240">';
+    s += '<path d="M60 70 Q260 50 460 70 Q510 80 500 170 Q490 235 430 230 Q390 225 360 190 L160 190 Q130 225 90 230 Q30 235 20 170 Q10 80 60 70Z" fill="#1b1d22" stroke="#444" stroke-width="2"/>';
+    LAYOUT.forEach(function (L) {
+      var i = L[0], cx, cy;
+      if (L[1] === "r") {
+        s += '<rect class="k" data-i="' + i + '" x="' + L[2] + '" y="' + L[3] + '" width="' + L[4] + '" height="' + L[5] + '" rx="6"/>';
+        cx = L[2] + L[4] / 2; cy = L[3] + L[5] / 2;
+      } else {
+        s += '<circle class="k" data-i="' + i + '" cx="' + L[2] + '" cy="' + L[3] + '" r="' + L[4] + '"/>';
+        cx = L[2]; cy = L[3];
+      }
+      s += '<text x="' + cx + '" y="' + cy + '">' + SHORT[i] + '</text>';
+    });
+    return s + "</svg>";
+  }
+
+  function makeView(gp) {
+    var el = document.createElement("div");
+    el.className = "pad";
+    el.innerHTML =
+      '<div class="meta">' +
+      '<b>manette n°</b><span class="n"></span>' +
+      '<b>id</b><code class="id"></code>' +
+      '<b>mapping</b><span class="map"></span>' +
+      '<b>boutons / axes</b><span class="cnt"></span>' +
+      '</div>' +
+      '<div class="row"><div class="btns"></div><div class="axes"></div></div>' +
+      '<div style="margin-top:12px">' + svgPad() + '</div>';
+    $("pads").appendChild(el);
+    var v = { el: el, btn: [], ax: [], keys: el.querySelectorAll("svg .k"), nb: -1, na: -1 };
+    return v;
+  }
+
+  function build(v, gp) {
+    v.el.querySelector(".n").textContent = gp.index;
+    v.el.querySelector(".id").textContent = gp.id;
+    var std = gp.mapping === "standard";
+    v.el.querySelector(".map").innerHTML = std ? '<span class="std">standard</span>'
+      : '<span class="nostd">« ' + (gp.mapping || "vide") + ' » (non standard : le dessin peut ne pas correspondre)</span>';
+    v.el.querySelector(".cnt").textContent = gp.buttons.length + " boutons, " + gp.axes.length + " axes";
+    var bw = v.el.querySelector(".btns"), aw = v.el.querySelector(".axes");
+    bw.innerHTML = ""; aw.innerHTML = ""; v.btn = []; v.ax = [];
+    gp.buttons.forEach(function (_, i) {
+      var d = document.createElement("div");
+      d.className = "b";
+      d.title = NAMES[i] || "";
+      d.innerHTML = i + "<small></small>";
+      bw.appendChild(d); v.btn.push(d);
+    });
+    gp.axes.forEach(function (_, i) {
+      var d = document.createElement("div");
+      d.className = "ax";
+      d.innerHTML = "<b>axe " + i + "</b><div class=bar><i></i></div><span></span>";
+      aw.appendChild(d); v.ax.push(d);
+    });
+    v.nb = gp.buttons.length; v.na = gp.axes.length;
+  }
+
+  function list() {
+    var out = [];
+    var raw = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < raw.length; i++) if (raw[i]) out.push(raw[i]);
+    return out;
+  }
+
+  function frame() {
+    var pads = list();
+    $("wait").style.display = pads.length ? "none" : "";
+    var seen = {};
+    pads.forEach(function (gp) {
+      seen[gp.index] = true;
+      var v = views[gp.index];
+      if (!v) { v = views[gp.index] = makeView(gp); }
+      if (v.nb !== gp.buttons.length || v.na !== gp.axes.length || v.id !== gp.id) { build(v, gp); v.id = gp.id; }
+      var p = prev[gp.index] || (prev[gp.index] = { b: [], a: [] });
+      gp.buttons.forEach(function (b, i) {
+        var on = b.pressed || b.value > 0.1;
+        v.btn[i].className = on ? "b on" : "b";
+        v.btn[i].lastChild.textContent = b.value ? b.value.toFixed(2) : "";
+        if (b.pressed !== !!p.b[i]) {
+          log("manette " + gp.index + " : bouton " + i + (NAMES[i] ? " (" + NAMES[i] + ")" : "") + (b.pressed ? " appuyé" : " relâché"));
+          p.b[i] = b.pressed;
+        }
+      });
+      for (var k = 0; k < v.keys.length; k++) {
+        var idx = +v.keys[k].getAttribute("data-i");
+        var bb = gp.buttons[idx];
+        var lit = !!bb && (bb.pressed || bb.value > 0.1);
+        v.keys[k].setAttribute("class", lit ? "k on" : "k");
+      }
+      gp.axes.forEach(function (a, i) {
+        var bar = v.ax[i].querySelector("i");
+        var x = Math.max(-1, Math.min(1, a));
+        bar.style.left = (50 + Math.min(0, x) * 50) + "%";
+        bar.style.width = (Math.abs(x) * 50) + "%";
+        v.ax[i].querySelector("span").textContent = a.toFixed(2);
+        var s = a > 0.5 ? 1 : a < -0.5 ? -1 : 0;
+        if (s !== (p.a[i] || 0)) {
+          log("manette " + gp.index + " : axe " + i + (s ? (s > 0 ? " poussé +" : " poussé −") : " au centre"));
+          p.a[i] = s;
+        }
+      });
+    });
+    Object.keys(views).forEach(function (k) {
+      if (!seen[k]) { views[k].el.remove(); delete views[k]; delete prev[k]; }
+    });
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("gamepadconnected", function (e) {
+    log("manette " + e.gamepad.index + " connectée : " + e.gamepad.id + " (mapping « " + e.gamepad.mapping + " »)");
+  });
+  window.addEventListener("gamepaddisconnected", function (e) {
+    log("manette " + e.gamepad.index + " déconnectée");
+  });
+
+  function report() {
+    var lines = ["Relevé manette — " + new Date().toISOString(),
+                 "navigateur : " + navigator.userAgent,
+                 "isSecureContext : " + window.isSecureContext];
+    var pads = list();
+    if (!pads.length) lines.push("aucune manette vue (appuyer sur un bouton d'abord)");
+    pads.forEach(function (gp) {
+      lines.push("", "manette " + gp.index, "id : " + gp.id, "mapping : " + (gp.mapping || "(vide)"),
+                 "boutons : " + gp.buttons.length + ", axes : " + gp.axes.length);
+      var pressed = [];
+      gp.buttons.forEach(function (b, i) { if (b.pressed || b.value > 0.05) pressed.push(i + "=" + b.value.toFixed(2)); });
+      lines.push("boutons pressés : " + (pressed.join(" ") || "aucun"));
+      lines.push("axes : " + gp.axes.map(function (a, i) { return i + "=" + a.toFixed(2); }).join(" "));
+    });
+    lines.push("", "journal :");
+    return lines.concat(logLines.slice().reverse()).join("\n");
+  }
+
+  $("copy").addEventListener("click", function () {
+    var txt = report();
+    var ta = $("report");
+    ta.value = txt;
+    ta.style.display = "block";
+    function done(ok) {
+      $("copied").textContent = ok ? "Copié ! Colle-le dans la conversation." : "Copie impossible : sélectionne le texte ci-dessous.";
+      if (!ok) { ta.focus(); ta.select(); }
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(txt).then(function () { done(true); }, function () {
+        ta.select(); done(document.execCommand && document.execCommand("copy"));
+      });
+    } else {
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      done(ok);
+    }
+  });
+
+  log("page prête, en attente d'une manette");
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+# Palais 2 (« le monde méchant ») : carte de docs/palais-2/carte.jpg, version jouable (P2.5, 20/12/2026).
+# Base : le brouillon data/brouillon-palais-2/ (tools/carte-p2/master.txt + split.py), avec les réponses de Diego
+# (docs/palais-2/TRANSCRIPTION.md, « Réponses de Diego ») et les choix A pris par délégation (GAME_DESIGN.md §10).
+# Ce dossier est maintenant la référence du palais 2 (les cachettes et la hauteur 41 ne sont pas dans master.txt).
+# Changements par rapport au brouillon :
+#   - porte noire -1 19,12 devant la salle du roi scorpion (doute 5) ;
+#   - les 7 portes noires contre un mur sont posées DANS le mur, la cachette d'une case est juste derrière
+#     (1 51,26 → 52,26 ; 1 51,28 → 52,28 ; 1 39,29 → 39,28 ; -1 1,38 → 1,39 ; -1 13,38 → 13,39 ; -1 23,38 → 23,39 ;
+#     -1 23,29 → 23,30) : 2 lignes ajoutées en bas (hauteur 41) pour les cachettes du mur du bas ;
+#   - trou 2x2 (49-50,16-17) comme Diego l'a dit, au lieu des 3x3 cases lues sur la photo.
+# ÉTAGE x,y type contenu   (ÉTAGE : 1 = blanc en haut, -1 = marron sous-sol ; mêmes x,y sur les deux étages)
+# Caractères du palais 2 : V scorpion-vert   S scorpion-rose   Z roi-scorpion (bloc 2x2)   * sol (objet posé)
+#   terrain : ^ piège   j porte jaune (s'ouvre quand tous les scorpions du sous-sol sont vaincus)   D trou
+
+depart 1 40,4                 # carré bleu sur le mur, à gauche de la flèche → (Diego)
+fin roi-scorpion bijou -> entree   # 2e bijou de l'Épée aux 3 bijoux (Diego)
+
+# --- Points de sauvegarde (choix A par délégation, 20/12/2026) : le départ en est un, plus ceux-ci ---
+sauvegarde -1 40,23           # sous-sol, juste sous l'arrivée du trou (-1 40,22)
+sauvegarde -1 18,12           # couloir juste avant la porte noire du roi scorpion (-1 19,12)
+
+# --- Liens entre étages (proposés par l'équipe, confirmés par Diego : réponses A aux doutes 1, 2, 3) ---
+lien trou 1 49,16 -> -1 40,22        # sens unique ; les 4 cases D du trou y mènent (doute 2)
+lien echelle -1 22,22 <-> 1 22,22    # carré bleu du mur entre zone marron et grande salle blanche (doute 1)
+lien echelle -1 43,26 <-> 1 43,26    # carré bleu du mur entre salle marron de droite et salle blanche C (doute 1)
+lien echelle -1 39,34 <-> 1 39,34    # juste derrière la porte jaune 38,33-35 (doute 3)
+
+# --- Boss ---
+-1 22,14 roi-scorpion coeur-entier   # grand scorpion noir ; cœur rouge dessiné à sa droite (27,15) = sa récompense (Diego) ; 50 PV
+
+# --- Objets posés au sol (type « sol » proposé) ---
+-1 15,1 sol grande-cle        # clé jaune en haut à gauche, derrière le cadenas 15,2 (doute 9)
+-1 32,32 sol petite-cle       # clé jaune de la salle marron du bas (doute 11)
+1 37,3 sol morceau-coeur      # cœur rouge en haut à droite (doute 11)
+
+# --- Pots (contenu non dessiné : butin au hasard) ---
+-1 4,4 pot hasard
+-1 18,3 pot hasard
+-1 15,5 pot hasard
+1 25,10 pot hasard
+-1 4,18 pot hasard
+-1 16,26 pot hasard
+1 33,24 pot hasard
+1 45,12 pot hasard
+1 50,24 pot hasard
+1 45,35 pot hasard            # rectangle rouge de 2 cases : « pot double » ? (doute 12)
+1 46,35 pot hasard            # idem
+-1 29,37 pot hasard
+
+# --- Tourelles ---
+1 31,3 tourelle               # dessinée sur le mur du haut, posée juste dessous
+1 24,23 tourelle
+-1 5,27 tourelle
+1 50,23 tourelle
+1 41,34 tourelle
+1 48,33 tourelle
+
+# --- Scorpions verts (vert clair : marchent vers le héros et pincent, 3 PV) ---
+1 25,3 scorpion-vert
+1 33,7 scorpion-vert
+-1 19,19 scorpion-vert
+-1 7,20 scorpion-vert
+-1 19,24 scorpion-vert
+-1 14,30 scorpion-vert
+1 28,26 scorpion-vert
+-1 28,32 scorpion-vert
+-1 33,35 scorpion-vert
+
+# --- Scorpions roses (restent à distance et crachent du poison, 3 PV) ---
+1 29,19 scorpion-rose
+1 36,16 scorpion-rose
+-1 10,24 scorpion-rose
+-1 21,33 scorpion-rose
+-1 6,35 scorpion-rose
+-1 38,24 scorpion-rose
+1 47,26 scorpion-rose
+1 43,33 scorpion-rose
+
+# --- Cachettes derrière les portes noires (grande clé) : trésors choisis par l'équipe (délégation, choix A) ---
+1 52,26 sol capsule-docteur-l   # capsule du Docteur L (délégation : cachette de la porte noire 50,26)
+1 52,28 sol coeur-entier
+1 39,28 sol bombe
+-1 1,39 sol bombe
+-1 13,39 sol coeur
+-1 23,39 sol piece
+-1 23,30 sol bombe

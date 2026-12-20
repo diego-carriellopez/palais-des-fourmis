@@ -1,0 +1,13 @@
+# SALLE DE TEST (pas un palais jouable) : ancienne salle de test du palais 2, gardée pour tools/test_input.py
+# (section 8 : canon de L-1, coffres au contact). Construite dans le même HTML sous la clé « essai » :
+# ?palais=essai&heros=l-1. Le vrai palais 2 est data/palais-2/ (carte de docs/palais-2/carte.jpg).
+# ÉTAGE x,y type contenu   (x = colonne, y = ligne)
+depart RC 7,7                 # juste au-dessus des deux cases d'entrée E
+RC 11,2 coffre coeur-entier   # pour tester le plafond de vie (20 cœurs)
+RC 13,4 coffre capsule-docteur-l   # capsule (test de la boule composée) ; dans le palais 2, elle est dans la cachette 52,26
+RC 6,4 fourmi2 piece
+RC 10,3 fourmi2 rien          # fourmis de test pour les boules de L-1 (P2.3)
+RC 10,5 fourmi3 rien
+RC 3,2 pot morceau-coeur
+RC 3,6 pot bombe
+RC 11,6 pot hasard

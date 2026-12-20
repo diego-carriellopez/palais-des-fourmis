@@ -1,0 +1,57 @@
+# Palais 1 (carte v2), transcription de docs/carte-v2.jpg : voir docs/TRANSCRIPTION.md
+# ÉTAGE x,y type contenu   (x = colonne, y = ligne, mêmes coordonnées sur les 4 étages)
+# Contenus lus sur les flèches noires de la carte (GAME_DESIGN.md, section 5).
+
+depart RC 22,26               # couloir orange qui descend en bas au centre, juste sous l'entrée E (22,24)
+fin roi bijou -> entree
+
+# --- Points de sauvegarde (Diego, 20/12/2026, étape 7) : le départ en est un, plus celui-ci ---
+sauvegarde 1 17,3             # juste avant la porte violette de la salle de la reine (1 20,3), hors du chemin des blocs verts
+
+# --- Liens entre étages (escaliers et échelles confirmés par Diego) ---
+lien escalier 1 30,3 <-> 2 30,3      # escalier 1 : chemin du roi
+lien escalier RC 10,21 <-> -1 10,21  # escalier 2
+lien escalier 1 8,24 <-> RC 8,24     # escalier 3
+lien escalier 1 8,27 <-> RC 8,27     # escalier 4
+lien escalier RC 27,18 <-> 1 27,18   # escalier 5
+lien echelle -1 14,16 <-> RC 14,16   # confirmé par Diego
+lien echelle 1 32,17 <-> RC 32,17    # confirmé par Diego
+lien echelle RC 27,21 <-> 1 27,21    # confirmé par Diego
+
+# --- Boss ---
+1 22,3 reine grande-cle       # clé jaune à tête noire au-dessus d'elle (confirmé)
+2 36,3 roi coeur-entier       # flèche double depuis la marge droite : bijou (ligne fin) + coeur
+
+# --- Pots ---
+1 3,1 pot magie               # 5 pots en haut à gauche : flèche depuis la goutte verte
+1 4,1 pot magie
+1 5,1 pot magie
+1 6,1 pot magie
+1 7,1 pot magie
+1 10,7 pot coeur              # flèches du coeur et de la clé de la marge gauche (ordre douteux)
+1 11,7 pot petite-cle         # idem
+# 1 12,7 pot : aucune flèche, butin au hasard (Diego)
+
+# --- Coffres ---
+1 7,10 coffre petite-cle      # clé de la marge gauche (haut)
+-1 15,13 coffre petite-cle    # clé de la marge gauche (bas), flèche fourchue
+RC 25,13 coffre petite-cle    # idem, 2e branche
+-1 10,15 coffre petite-cle    # carré noir D (coffre, Diego) : la flèche de la clé passe dessus (confirmé par Diego)
+1 1,27 coffre petite-cle      # deux clés en bas à gauche, flèches vers le bas
+1 2,27 coffre petite-cle
+RC 12,19 coffre bottes        # carré noir B : coffre des bottes de vitesse (Diego)
+1 5,23 coffre arc            # carré noir C : coffre de l'arc (Diego, 19/12/2026 ; avant : au hasard)
+
+# --- Fourmis (sans ligne = butin au hasard) ---
+1 6,3 fourmi5 fleche:5        # « 5 ↑ » orange dans la marge gauche
+1 16,1 fourmi3 fleche:10      # « 10 → » en haut, flèche fourchue
+1 17,1 fourmi2 fleche:10      # idem
+1 16,3 fourmi5 coeur          # coeur rouge en haut, flèche fourchue
+1 17,5 fourmi3 coeur          # idem
+1 6,16 fourmi3 magie          # goutte verte en bas à gauche
+RC 22,18 fourmi2 coeur        # coeur près de « ATTAQUE », une flèche vers chaque jeune fourmi
+RC 20,19 fourmi2 coeur
+RC 24,19 fourmi2 coeur
+RC 20,20 fourmi2 coeur
+RC 22,20 fourmi2 coeur
+RC 25,20 fourmi2 coeur

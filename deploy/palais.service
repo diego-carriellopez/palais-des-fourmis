@@ -1,0 +1,12 @@
+[Unit]
+Description=Palais des fourmis (static game server, localhost:8080, HTTPS via tailscale serve :8443)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/pi/agent-one-palais/palais-des-fourmis
+ExecStartPre=/usr/bin/python3 tools/build.py
+ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

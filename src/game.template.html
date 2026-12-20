@@ -1,0 +1,2789 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Palais des fourmis</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:search" content="Petit jeu d'aventure vu de dessus, dans l'esprit des Zelda en 2D : on explore un palais sur trois étages avec une épée, on casse des pots, on frappe des orbes qui font sortir des blocs bleus du sol, on évite les tourelles laser et on affronte les fourmis, puis la reine et le roi. Jouable au doigt (joystick et bouton épée) ou au clavier. Le plan du niveau vient d'un dessin sur papier quadrillé.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#0d0b10">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+/* police pixel embarquée par tools/build.py (src/fonts/, licence OFL) : aucune requête réseau, marche hors ligne */
+/*__FONT__*/
+/* Concept : un seul écran de jeu plein cadre, HUD en haut, commandes tactiles en bas, carte d'accueil par-dessus. */
+:root{
+  --ink:#0d0b10;
+  --panel:#1b1622;
+  --panel-2:#26202f;
+  --text:#f4ecdc;
+  --muted:#b8aec3;
+  --gold:#f2b632;
+  --ant:#e0562a;
+  --stone:#7d828c;
+  --line:#3a3146;
+  --pixel:'Press Start 2P',ui-monospace,Menlo,Consolas,monospace;
+  --body:system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:dark;
+}
+html,body{height:100%;}
+body{
+  margin:0;background:var(--ink);color:var(--text);font-family:var(--body);
+  overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+#stage{position:relative;width:100%;height:100%;overflow:hidden;background:var(--ink);}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;}
+.gutter{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));}
+#hud{position:absolute;left:0;right:0;top:0;padding-block:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none;}
+#hearts{display:flex;flex-wrap:wrap;gap:1px;max-width:60%;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55));}
+/* icônes du HUD : sprites 16 x 16 de src/sprites.js, agrandis d'un nombre entier de pixels physiques (--ic, calculé au chargement) */
+.i16{width:var(--ic,16px);height:var(--ic,16px);image-rendering:pixelated;display:block;flex:none;}
+.i32{width:var(--ic2,32px);height:var(--ic2,32px);image-rendering:pixelated;display:block;}
+#chips{position:relative;display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:0;}
+/* bouton « Carte » avec la mini-carte de l'étage (salles visitées autour du héros) : posé sous les étiquettes,
+   hors du flux du HUD (la caméra garde la même marge) ; cible tactile >= 44 px */
+#mapb{position:absolute;top:calc(100% + 6px);right:0;pointer-events:auto;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:4px 4px 4px;background:rgba(13,11,16,.45);min-width:44px;min-height:44px;}
+#mapb>span{text-align:left;padding-left:2px;}
+#mini{display:block;image-rendering:pixelated;opacity:.92;}
+#left{display:flex;flex-direction:column;gap:6px;min-width:0;}
+/* plus de 10 cœurs (plafond 20) : la colonne de gauche prend la place libre et les cœurs vont par rangées de 10
+   au plus (moins sur un téléphone étroit), sans passer sous les étiquettes de droite (classe posée par updateHearts) */
+#hud.many #left{flex:1 1 0;}
+#hud.many #hearts{max-width:min(100%,calc(10 * var(--ic,16px) + 9px));}
+#magicrow{display:flex;align-items:center;gap:3px;}
+/* essais du palais 2 (DECO.essais), sous les cœurs ; PROVISOIRE (builder), à reprendre par l'artiste */
+#essais{font-family:var(--pixel);font-size:9px;color:var(--text);text-shadow:0 2px 0 #000;}
+#essais b{color:var(--gold);font-weight:400;}
+/* écran de choix du palais et du héros : image à gauche, nom et une ligne dessous ; PROVISOIRE (builder) */
+.btn.choix{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;}
+.btn.choix .i32{flex:none;}
+.btn.choix span{display:flex;flex-direction:column;gap:6px;min-width:0;}
+.btn.choix small{font-family:var(--body);font-size:13px;font-weight:600;}
+.btn.choix img.non{opacity:.25;filter:grayscale(1);}
+#magicrow .i16{margin-left:-2px;}
+#magic{position:relative;width:104px;height:10px;border:2px solid #000;background:#0c1c12;box-sizing:content-box;}
+/* repère de la moitié : la barre se remplit seule jusque-là, les potions la remplissent au-delà (Diego, choix C) */
+#magic::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(0,0,0,.5);}
+#magic i{display:block;height:100%;width:100%;background:#4be06a;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);}
+#inv{display:flex;flex-wrap:wrap;gap:4px;max-width:210px;}
+.ct{display:inline-flex;align-items:center;gap:4px;font-family:var(--pixel);font-size:9px;background:rgba(13,11,16,.78);border:2px solid var(--line);padding:3px 6px 3px 4px;color:var(--text);}
+.ct[hidden]{display:none;}
+#btns{display:flex;align-items:flex-end;gap:14px;}
+#slotwrap{position:relative;pointer-events:auto;}
+#slot{width:64px;height:64px;border:4px solid #f08a1c;background:rgba(13,11,16,.78);box-sizing:border-box;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:none;}
+#slotn{position:absolute;right:3px;bottom:3px;font-family:var(--pixel);font-size:8px;color:var(--text);text-shadow:0 1px 0 #000;pointer-events:none;}
+#cyc{position:absolute;left:-12px;top:-12px;width:30px;height:30px;border-radius:50%;border:2px solid #000;background:var(--panel-2);color:var(--text);font-family:var(--pixel);font-size:10px;padding:0;cursor:pointer;touch-action:none;}
+.chip{font-family:var(--pixel);font-size:9px;line-height:1.4;letter-spacing:.03em;background:rgba(13,11,16,.78);border:2px solid var(--line);padding:6px 8px;color:var(--text);white-space:nowrap;}
+.chip b{color:var(--gold);font-weight:400;}
+#floor{display:flex;align-items:center;gap:6px;}
+#floor b{font-size:15px;line-height:1;}
+#fxb{pointer-events:auto;cursor:pointer;font-family:var(--pixel);color:var(--muted);}
+#fxb[aria-pressed="true"]{color:var(--text);}
+/* bouton Son (à gauche de Pause) : haut-parleur + ondes + note = tout ; sans la note = sans musique ; croix rouge = muet */
+.chiprow{display:flex;gap:6px;}
+#sndb{pointer-events:auto;cursor:pointer;padding:4px 7px;display:flex;align-items:center;}
+#sndb svg{width:22px;height:16px;display:block;}
+/* « É » majuscule : la police pixel ne l'a pas, on pose un accent de 2 pixels sur un E */
+.ea{position:relative;display:inline-block;}
+.ea::after{content:'';position:absolute;left:.5em;top:-.3em;width:.125em;height:.125em;background:currentColor;box-shadow:-.125em .125em 0 currentColor;}
+#bossbar{position:absolute;left:0;right:0;top:54px;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;}
+#bossbar[hidden]{display:none;}
+#bossName{font-family:var(--pixel);font-size:9px;color:var(--text);text-shadow:0 2px 0 #000;}
+.bar{width:min(260px,70%);height:10px;border:2px solid #000;background:#2a1418;}
+.bar i{display:block;height:100%;background:var(--ant);width:100%;}
+#toast{position:absolute;left:0;right:0;top:34%;text-align:center;font-family:var(--pixel);font-size:10px;line-height:1.6;color:var(--text);text-shadow:0 2px 0 #000;pointer-events:none;opacity:0;transition:opacity .25s;padding-inline:24px;}
+#toast.on{opacity:1;}
+/* bulle de dialogue des boss : cadre doré, portrait du boss, nom et réplique ; le jeu continue */
+#say{position:absolute;left:0;right:0;bottom:calc(172px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;}
+#say.on{opacity:1;transform:none;}
+#say .box{display:flex;align-items:center;gap:10px;max-width:min(460px,100%);box-sizing:border-box;background:linear-gradient(#2c2338,#1b1622);border:3px solid #f2c230;box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 8px 0 3px rgba(0,0,0,.35);padding:9px 12px 9px 9px;}
+#say .pt{width:calc(var(--ic3,48px) * 1);height:calc(var(--ic3,48px) * 1);image-rendering:pixelated;flex:none;border:2px solid #000;box-shadow:0 0 0 2px #6a4a08;}
+#say .tx{display:flex;flex-direction:column;gap:6px;min-width:0;}
+/* écran large : la bulle descend entre le joystick et les boutons, pour ne pas cacher le héros */
+@media (min-width:760px){#say{bottom:calc(22px + env(safe-area-inset-bottom,0px));}}
+#say b{font-family:var(--pixel);font-size:9px;font-weight:400;color:var(--gold);}
+#say span{font-family:var(--pixel);font-size:10px;line-height:1.7;color:var(--text);}
+#pad{position:absolute;left:0;right:0;bottom:0;padding-block:18px;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none;}
+#stick{width:128px;height:128px;border-radius:50%;background:rgba(244,236,220,.07);border:2px solid rgba(244,236,220,.22);position:relative;pointer-events:auto;touch-action:none;}
+#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(244,236,220,.28);border:2px solid rgba(244,236,220,.5);}
+#atk{pointer-events:auto;touch-action:none;width:92px;height:92px;border-radius:50%;border:3px solid #000;background:var(--ant);color:#fff;font-family:var(--pixel);font-size:10px;box-shadow:inset 0 -6px 0 rgba(0,0,0,.3),inset 0 4px 0 rgba(255,255,255,.25);cursor:pointer;}
+#atk:active,#atk.down{transform:translateY(2px);filter:brightness(.9);}
+#kbd{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:12px;color:var(--muted);pointer-events:none;display:none;}
+@media (hover:hover) and (pointer:fine){#kbd{display:block;}#stick,#atk,#cyc{display:none;}#slot{pointer-events:none;}#pad{justify-content:flex-end;padding-bottom:44px;}#say{bottom:140px;}}
+.banner{display:block;margin:-2px auto 12px;image-rendering:pixelated;border:3px solid #000;box-shadow:0 0 0 3px var(--line);}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,8,13,.72);padding-block:12px;}
+#overlay[hidden]{display:none;}
+.card{width:min(440px,100%);max-height:100%;overflow:auto;background:var(--panel);border:3px solid #000;box-shadow:0 0 0 3px var(--line),0 12px 0 rgba(0,0,0,.35);padding:18px 18px 16px;box-sizing:border-box;}
+.card h1{font-family:var(--pixel);font-size:17px;line-height:1.35;margin:0 0 10px;color:var(--gold);text-wrap:balance;}
+.card p{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--text);max-width:65ch;}
+.card .kicker{font-family:var(--pixel);font-size:9px;line-height:1.6;color:#6fd257;margin:-4px 0 10px;}
+.card .intro{font-size:15px;line-height:1.45;font-weight:600;}
+.legend{display:grid;grid-template-columns:1fr;gap:6px;margin:0 0 14px;padding:0;list-style:none;}
+.legend li{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.3;color:var(--muted);min-width:0;}
+.legend canvas{flex:none;width:34px;height:34px;image-rendering:pixelated;background:var(--panel-2);border:2px solid var(--line);}
+.legend b{color:var(--text);font-weight:600;}
+.btn{width:100%;font-family:var(--pixel);font-size:12px;padding:14px 10px;background:var(--gold);color:#1a1205;border:3px solid #000;box-shadow:inset 0 -5px 0 rgba(0,0,0,.25);cursor:pointer;}
+.btn:active{transform:translateY(2px);}
+.small{font-size:12px;color:var(--muted);margin:10px 0 0;text-align:center;}
+@media (prefers-reduced-motion:reduce){#toast,#say{transition:none;}}
+/* menu des objets (pause) : les objets du dessin du héros, l'objet du bouton entouré d'orange comme la case objet */
+.ilab{font-family:var(--pixel);font-size:9px;color:var(--muted);margin:0 0 8px!important;}
+.itms{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px;}
+.itm{position:relative;width:74px;min-height:74px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 2px;background:var(--panel-2);border:3px solid #000;box-shadow:0 0 0 2px var(--line);color:var(--text);font-family:var(--pixel);font-size:8px;cursor:pointer;touch-action:manipulation;}
+.itm.cur{box-shadow:0 0 0 3px #f08a1c;}
+.itm b{position:absolute;right:4px;top:4px;font-weight:400;font-size:8px;color:var(--gold);}
+body:not(.dev-touch) .card .itm.sel{outline:3px solid var(--text);outline-offset:3px;}
+/* écran Carte (pause) : onglets -1 / RC / 1 / 2 aux couleurs de la légende des étages */
+.card.wide{width:min(820px,100%);}
+.tabs{display:flex;gap:6px;margin:0 0 8px;}
+.tab{flex:1;min-height:44px;font-family:var(--pixel);font-size:12px;background:var(--panel-2);color:var(--text);border:3px solid #000;cursor:pointer;padding:0 4px 6px;touch-action:manipulation;}
+.tab.on{background:#3d3350;outline:3px solid var(--gold);outline-offset:-3px;}
+#mapbox{position:relative;display:flex;justify-content:center;margin:0 0 10px;}
+#mapcv{display:block;image-rendering:pixelated;background:#0b0a0e;border:3px solid #000;box-shadow:0 0 0 2px var(--line);}
+#mapnone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;color:var(--muted);padding:12px;margin:0;}
+#mapnone[hidden]{display:none;}
+.mleg{display:flex;flex-wrap:wrap;gap:6px 14px;list-style:none;padding:0;margin:0 0 12px;font-size:12px;color:var(--muted);}
+.mleg li{display:flex;align-items:center;gap:5px;}
+.mleg i{display:inline-block;width:12px;height:12px;border:1px solid #000;flex:none;}
+.mleg i.dot{border-radius:50%;}
+.mleg img{width:18px;height:18px;image-rendering:pixelated;}
+/* ---- entrées : l'interface suit l'appareil utilisé en dernier (classe du body : dev-touch, dev-kbd, dev-pad) ---- */
+/* manette : commandes tactiles masquées, aide des boutons par POSITION (losange de 4 ronds, le bon rond allumé) */
+.dev-pad #stick,.dev-pad #atk,.dev-pad #cyc,.dev-pad #kbd{display:none!important;}
+.dev-pad #slot{pointer-events:none;}
+#padhint{display:none;flex-direction:column;gap:5px;pointer-events:none;font-family:var(--pixel);font-size:8px;color:var(--text);background:rgba(13,11,16,.78);border:2px solid var(--line);padding:6px 8px;}
+.dev-pad #padhint{display:flex;}
+.dev-pad #pad{justify-content:flex-end;}
+#padhint div{display:flex;align-items:center;gap:6px;white-space:nowrap;}
+svg.dia{width:22px;height:22px;flex:none;}
+svg.dia circle{fill:none;stroke:var(--muted);stroke-width:1.6;}
+svg.dia circle.on{fill:var(--gold);stroke:#000;}
+svg.stp{width:22px;height:12px;flex:none;}
+svg.stp rect{fill:var(--gold);stroke:#000;stroke-width:1.5;}
+.padonly{display:none;}
+.dev-pad .padonly{display:flex;align-items:center;justify-content:center;gap:6px;font-family:var(--pixel);font-size:8px;color:var(--muted);margin:10px 0 0;}
+/* menus (titre, mort, fin, pause) : bouton choisi au clavier ou à la manette */
+body:not(.dev-touch) .card .btn.sel{outline:3px solid var(--text);outline-offset:3px;}
+.card .btn + .btn{margin-top:10px;}
+.btn.alt{background:var(--panel-2);color:var(--text);font-size:10px;padding:10px;}
+#pzb{pointer-events:auto;cursor:pointer;font-family:var(--pixel);color:var(--text);}
+/* messages système (manette, mise à jour) : au-dessus de tout, même des menus */
+#note{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:5;max-width:92%;box-sizing:border-box;font-family:var(--pixel);font-size:9px;line-height:1.6;text-align:center;color:var(--text);background:var(--panel);border:3px solid #000;box-shadow:0 0 0 3px var(--gold);padding:8px 10px;opacity:0;pointer-events:none;transition:opacity .25s;}
+#note.on{opacity:1;}
+#note.tap{pointer-events:auto;cursor:pointer;}
+#ver{font-size:10px;color:var(--muted);opacity:.7;text-align:center;margin:8px 0 0;}
+</style>
+
+<div id="stage">
+  <canvas id="c" aria-label="Carte du palais"></canvas>
+  <div id="hud" class="gutter">
+    <div id="left">
+      <div id="hearts" aria-label="Vie"></div>
+      <div id="essais" hidden></div>
+      <div id="magicrow"><span id="magicIc"></span><div id="magic" aria-label="Magie"><i id="magicFill"></i></div></div>
+      <div id="inv"></div>
+    </div>
+    <div id="chips">
+      <div class="chip" id="floor"><span><span class="ea">E</span>tage</span><b>RC</b></div>
+      <div class="chip" id="mode">Blocs : <b>rentrés</b></div>
+      <button class="chip" id="fxb" type="button" aria-pressed="true" title="Effets de lumière (touche F)">Effets : <b>oui</b></button>
+      <div class="chiprow"><button class="chip" id="sndb" type="button" aria-pressed="true" title="Son : tout, sans musique ou muet (touche N)"><span class="sndic"></span><b hidden>tout</b></button><button class="chip" id="pzb" type="button" title="Pause (Échap, P, Start)">Pause</button></div>
+      <button class="chip" id="mapb" type="button" title="Carte (touche M, bouton du haut)"><span>Carte</span><canvas id="mini" aria-hidden="true"></canvas></button>
+    </div>
+  </div>
+  <div id="bossbar" hidden><div id="bossName"></div><div class="bar"><i id="bossFill"></i></div></div>
+  <div id="toast"></div>
+  <div id="say" class="gutter" role="status" aria-live="polite"></div>
+  <div id="pad" class="gutter">
+    <div id="stick"><div id="knob"></div></div>
+    <div id="btns">
+      <div id="slotwrap"><button id="slot" type="button" aria-label="Utiliser l'objet"></button><span id="slotn"></span><button id="cyc" type="button" aria-label="Changer d'objet">&gt;</button></div>
+      <button id="atk" type="button" aria-label="Épée"><span class="ea">E</span>P<span class="ea">E</span>E</button>
+      <div id="padhint" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div id="kbd">Flèches ou ZQSD : bouger · Espace : épée · E : objet · R : changer d'objet · M : carte · F : effets · N : son · Échap : pause</div>
+  <div id="note" role="status" aria-live="polite"></div>
+  <div id="overlay">
+    <div class="card" id="card"></div>
+  </div>
+</div>
+
+<script>
+/*__SPRITES__*/
+(()=>{
+'use strict';
+/* plusieurs palais dans le même HTML (tools/build.py : LEVELS={"1":{…},"2":{…}}) ; le palais se choisit par l'URL,
+   ?palais=2, avec rechargement de la page : tout ce qui suit s'initialise depuis LV, rien à réinitialiser.
+   Sans paramètre (ou palais inconnu) : le palais 1. Voir docs/ARCHITECTURE.md, « Palais 2 ». */
+const LEVELS=__LEVELS__;
+const QS=new URLSearchParams(location.search);
+const PALAIS=Object.prototype.hasOwnProperty.call(LEVELS,QS.get('palais'))?QS.get('palais'):'1';
+const LV=LEVELS[PALAIS];
+/* fiches des héros (GAME_DESIGN.md, section 10 : n'importe quel héros dans n'importe quel palais).
+   hp et maxHp en demi-cœurs (HEART=2) : Bonnet-Vert part avec 6 cœurs ; plafond 20 cœurs dans les deux palais
+   (Diego, 20/12/2026, réponse A). vit / vitBottes : vitesse de marche sans / avec les bottes (pixels par seconde).
+   objets : objets du bouton objet qu'il peut utiliser (ITEMS) ; inv : inventaire de départ ; art : sprites de ART.
+   Choix par l'URL en attendant l'écran de choix (étape 7) : ?heros=bonnet-vert, ?heros=l-1.
+   L-1 (Diego, 20/12/2026) : le premier robot du Docteur L ; 10 cœurs au départ, plafond 20 cœurs, pas de bouclier,
+   mêmes objets que Bonnet-Vert sauf l'arc (le canon remplace l'épée et l'arc). Inventaire de départ : 8 bombes,
+   comme Bonnet-Vert, pour que les murs secrets du palais 1 restent faisables. Sprites PROVISOIRES (ART.l1).
+   ouvreAuContact : héros sans épée, il ouvre un coffre en marchant contre lui PUSHT secondes (Diego, 20/12/2026,
+   réponse B) ; les boules n'ouvrent pas les coffres. Bonnet-Vert les ouvre toujours à l'épée. */
+const HEROES={
+  'bonnet-vert':{nom:'Bonnet-Vert',capa:'Épée et bouclier',art:'hero',hp:12,maxHp:40,vit:92,vitBottes:118,arme:'epee',bouclier:true,
+    objets:['bomb','arc','eclat'],inv:{coin:401,bomb:8}},
+  'l-1':{nom:'L-1',capa:'Canon, pas de bouclier',art:'l1',hp:20,maxHp:40,vit:92,vitBottes:118,arme:'canon',bouclier:false,ouvreAuContact:true,
+    objets:['bomb','eclat'],inv:{coin:401,bomb:8}}
+};
+const HERO=HEROES[Object.prototype.hasOwnProperty.call(HEROES,QS.get('heros'))?QS.get('heros'):'bonnet-vert'];
+/* écran de choix (étape 7) : sans ?palais= ni ?heros=, JOUER passe par le choix du palais puis du héros, qui recharge
+   la page avec ?palais=&heros=&go=… ; une URL directe saute le choix. go=jouer : partir tout de suite (ou titre du
+   couple s'il a une sauvegarde) ; go=suite : CONTINUER la sauvegarde de ce couple. go est retiré de l'URL au chargement. */
+const CHOIX=!QS.has('palais')&&!QS.has('heros');
+const GO=QS.get('go');
+/* armes : press(p) à l'appui du bouton d'attaque (front attackReq), update(p,dt) à chaque image.
+   epee : le code de l'épée de Bonnet-Vert, déplacé tel quel (p.atk = coup en cours, p.cd = recharge, swordHits()). */
+const ARMES={
+  epee:{
+    press(p){if(p.cd<=0&&p.atk<=0){p.atk=.26;p.cd=.34;p.hit=new Set();snd('swing');}},
+    update(p,dt){if(p.atk>0){p.atk-=dt;swordHits();}}
+  },
+  /* canon de L-1 (GAME_DESIGN.md section 10) : l'appui tire une petite boule et commence la charge ; tant que le
+     bouton est tenu (input.fireHeld()) la charge monte ; au relâchement, si elle est pleine, la boule chargée part
+     (3 boules en éventail avec la capsule du Docteur L). p.chg = temps de charge, < 0 ou absent = pas de charge.
+     Charge annulée sans tir si le jeu quitte le mode play (pause, carte, mort) : voir frame() et fireLock. */
+  canon:{
+    press(p){
+      if(fireLock||p.chg>=0)return;      /* répétition de la touche tenue, ou bouton encore tenu depuis un menu */
+      p.chg=0;p.chgFx=0;
+      if(p.cd<=0&&shots.filter(s=>s.k==='boule').length<CANON.max){fireBall(p,false,0);p.cd=CANON.cd;sfx(900,.07,'square',.04,-350);}
+    },
+    update(p,dt){
+      p.shootT=Math.max(0,(p.shootT||0)-dt);
+      if(!(p.chg>=0))return;
+      if(input.fireHeld()){
+        const was=p.chg;p.chg+=dt;
+        if(p.chg>=CANON.min){
+          p.chgFx-=dt;
+          if(p.chgFx<=0){p.chgFx=p.chg>=CANON.full?.18:.12;const v=DIRV[p.dir];burst(p.x+v[0]*12,p.y+v[1]*12-3,'#8cf27a',1,30);
+            if(p.chg<CANON.full)sfx(300+500*(p.chg-CANON.min)/(CANON.full-CANON.min),.06,'square',.025,60);}
+          if(was<CANON.full&&p.chg>=CANON.full)sfx(1100,.14,'triangle',.05,300);
+        }
+        return;
+      }
+      if(p.chg>=CANON.full){
+        if(inv.capsule)for(const a of [-CANON.eventail,0,CANON.eventail])fireBall(p,true,a,CANON.dmgE);
+        else fireBall(p,true,0);
+        sfx(260,.3,'sawtooth',.06,500);shake=Math.max(shake,.12);
+      }
+      p.chg=-1;
+    }
+  }
+};
+/* réglages du canon (provisoires, à faire valider par Diego) : cd = cadence des petites boules (s) ; max = petites
+   boules à l'écran ; vit/vie = vitesse (px/s) et durée (s) ; min = début du retour visuel de charge ; full = charge
+   pleine ; dmg = petite boule (Diego : 1, comme l'épée) ; dmgC = boule chargée (Diego : 3) ; dmgE = chaque boule de
+   l'éventail (délégation, choix A : 2) ; eventail = angle des boules de côté (radians, 20°). */
+const CANON={cd:.15,max:3,vit:300,vie:.9,min:.3,full:1,vitC:260,vieC:1.1,dmg:1,dmgC:3,dmgE:2,eventail:20*Math.PI/180};
+/* bouche du canon de L-1 par direction (pixels depuis le centre du héros) : aura de charge ART.l1Charge */
+const CHARGE_AT={d:[10,2],u:[-10,-6],r:[15,-6],l:[-15,-6]};
+function fireBall(p,big,ang,dmg){
+  const v=DIRV[p.dir],c=Math.cos(ang),sn=Math.sin(ang),dx=v[0]*c-v[1]*sn,dy=v[0]*sn+v[1]*c;
+  const sp=big?CANON.vitC:CANON.vit,oy=v[0]?-3:0;
+  shots.push(big?{x:p.x+v[0]*12,y:p.y+v[1]*12+oy,vx:dx*sp,vy:dy*sp,k:'bouleC',life:CANON.vieC,dmg:dmg||CANON.dmgC,r:7,pierce:true,hit:new Set()}
+                :{x:p.x+v[0]*12,y:p.y+v[1]*12+oy,vx:dx*sp,vy:dy*sp,k:'boule',life:CANON.vie,dmg:CANON.dmg,r:4});
+  p.shootT=.15;
+}
+/* touches de l'épée pendant le coup (portée 22 px devant le héros) */
+function swordHits(){
+  const p=player;let cx=p.x,cy=p.y,hw=15,hh=15;
+  if(p.dir==='d'){cy+=22;}else if(p.dir==='u'){cy-=22;}else if(p.dir==='l'){cx-=22;}else{cx+=22;}
+  for(const a of ants){
+    if(a.hp<=0||p.hit.has(a))continue;
+    if(overlap(cx,cy,hw,hh,a.x,a.y,a.hw,a.hh)){p.hit.add(a);hitAnt(a,1,p.x,p.y);}
+  }
+  for(const b of bosses){
+    if(b.dead||p.hit.has(b))continue;
+    if(overlap(cx,cy,hw,hh,b.x,b.y,b.hw,b.hh)){p.hit.add(b);hitBoss(b,1,p.x,p.y);}
+  }
+  for(const o of orbs){
+    if(p.hit.has(o))continue;
+    if(overlap(cx,cy,hw,hh,o.x,o.y,12,12)){p.hit.add(o);if(o.cd<=0){o.cd=.6;o.flash=.3;toggleMode();}}
+  }
+  for(const po of pots){
+    if(!po.alive||p.hit.has(po))continue;
+    if(overlap(cx,cy,hw,hh,po.x,po.y,12,12)){p.hit.add(po);breakPot(po);}
+  }
+  for(const ch of chests){
+    if(ch.open||p.hit.has(ch))continue;
+    if(overlap(cx,cy,hw,hh,ch.x,ch.y,12,12)){p.hit.add(ch);openChest(ch);}
+  }
+}
+const T=32, W=LV.w, H=LV.h;
+/* niveau v2 : un plan par étage ; grid et les listes d'entités pointent sur l'étage courant */
+const FL={};
+for(const f in LV.floors)FL[f]={grid:LV.floors[f].map(r=>r.split('')),ants:[],turrets:[],orbs:[],pots:[],drops:[],lasers:[],bosses:[],shots:[],bombs:[],booms:[],chests:[],blocks:[],potions:[],occ:new Set(),gset:new Set(),hidden:new Set(),room:null,rcell:null,seenR:new Set(),seenC:new Set(),deadA:new Set(),potT:new Set()};
+const LINKS={};
+for(const l of LV.links){LINKS[l.a.f+','+l.a.x+','+l.a.y]=l.b;LINKS[l.b.f+','+l.b.x+','+l.b.y]=l.a;}
+/* trous du palais 2 (sens unique, jamais dans LINKS) : case D -> arrivée à l'étage du dessous */
+const TROUS={};
+for(const t of LV.trous||[])TROUS[t.f+','+t.x+','+t.y]=t.vers;
+/* salles fixes (grille d'origine) : cases de sol, tapis, blocs bleus et pièges reliées sans passer par une porte,
+   un escalier, une échelle, un trou ou un passage secret. Sert aux blocs verts (ils restent dans leur salle). */
+for(const f in FL){
+  const g=FL[f].grid,rm=new Int32Array(LV.w*LV.h).fill(-1),rc=[];let id=0;
+  for(let y=0;y<LV.h;y++)for(let x=0;x<LV.w;x++){
+    if(rm[y*LV.w+x]>=0||!'.tb^'.includes(g[y][x]))continue;
+    const q=[[x,y]];rm[y*LV.w+x]=id;rc.push(y*LV.w+x);
+    while(q.length){const [a,b]=q.pop();for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=a+dx,ny=b+dy;if(nx<0||ny<0||nx>=LV.w||ny>=LV.h)continue;const k=ny*LV.w+nx;if(rm[k]>=0||!'.tb^'.includes(g[ny][nx]))continue;rm[k]=id;q.push([nx,ny]);}}
+    id++;
+  }
+  FL[f].room=rm;FL[f].rcell=rc;   /* rcell[id] = première case de la salle id (sauvegarde des salles vues) */
+}
+/* cachettes : cases de l'étage qu'on n'atteint qu'en cassant un passage secret 's' (depuis les escaliers,
+   échelles et le départ, en traversant les portes). Elles sont dessinées comme du mur tant qu'on n'a pas ouvert. */
+for(const f in FL){
+  const g=FL[f].grid,seen=new Set(),q=[];
+  const seed=(x,y)=>{const k=y*LV.w+x;if(!seen.has(k)){seen.add(k);q.push([x,y]);}};
+  for(const l of LV.links)for(const e of [l.a,l.b])if(e.f===f)seed(e.x,e.y);
+  if(LV.depart.f===f)seed(LV.depart.x,LV.depart.y);
+  for(const t of LV.trous||[])if(t.vers.f===f)seed(t.vers.x,t.vers.y);   /* zone atteinte en tombant dans un trou */
+  while(q.length){const [a,b]=q.pop();for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=a+dx,ny=b+dy;if(nx<0||ny<0||nx>=LV.w||ny>=LV.h)continue;const ch=g[ny][nx];if(ch==='#'||ch===' '||ch==='s')continue;seed(nx,ny);}}
+  if(!q.length&&seen.size)for(let y=0;y<LV.h;y++)for(let x=0;x<LV.w;x++){const ch=g[y][x];if(ch!=='#'&&ch!==' '&&ch!=='s'&&!seen.has(y*LV.w+x))FL[f].hidden.add(y*LV.w+x);}
+}
+let cur=LV.depart.f,grid=FL[cur].grid;
+let ants,turrets,orbs,pots,drops,lasers,bosses,shots,bombs,booms,chests,blocks,potions,occ;
+function useFloor(f){
+  const s=FL[f];cur=f;grid=s.grid;
+  ({ants,turrets,orbs,pots,drops,lasers,bosses,shots,bombs,booms,chests,blocks,potions,occ}=s);
+  staticDirty=true;
+}
+const $=id=>document.getElementById(id);
+const cv=$('c'), ctx=cv.getContext('2d');
+
+/* ---------- petits outils ---------- */
+function mk(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingEnabled=false;fn(x);return c;}
+function hash(x,y){let n=(x*374761393+y*668265263)|0;n=(n^(n>>>13))*1274126177|0;return ((n^(n>>>16))>>>0)/4294967295;}
+function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function overlap(ax,ay,ahw,ahh,bx,by,bhw,bhh){return Math.abs(ax-bx)<ahw+bhw&&Math.abs(ay-by)<ahh+bhh;}
+
+/* ---------- son et musique (étape 7, Diego 20/12/2026 : choix C) ----------
+   Tout est synthétisé ici avec WebAudio : aucun fichier, aucun réseau, airs composés pour le jeu.
+   Graphe : voix -> sfxBus (bruitages) / chanson (pistes + écho) -> musBus -> musDuck (pause : plus bas) -> master
+            -> passe-bas doux (haut-parleurs de tablette) -> compresseur-limiteur -> sortie ; réverbération commune
+            (musDuck et un peu de sfxBus) -> master.
+   Réglage « Son » (touche N, bouton du HUD, bouton de la pause) : 0 tout, 1 sans musique, 2 muet ;
+   mémorisé dans localStorage (clé palais-son). Chrome n'autorise le son qu'après un geste : le contexte
+   est créé au premier toucher / touche / bouton de manette (AUD.unlock) ; un bouton de manette ne compte
+   pas toujours comme geste : le son attend alors le premier toucher (message une fois).
+   Musique : séquenceur à anticipation (setInterval 40 ms, notes posées 0,25 s à l'avance sur l'horloge
+   de l'AudioContext) ; rien n'est fait à chaque image, sauf choisir l'air (AUD.tick, une comparaison). */
+const SND_NAMES=['Son : tout','Son : sans musique','Son : muet'],SND_SHORT=['tout','sans musique','muet'];
+const AUD={ctx:null,mode:0,song:null,songName:'',notes:0,sfxN:0,errors:0,warned:false,noise:null,pulse:{},timer:0,want:'',duck:1};
+try{const v=+localStorage.getItem('palais-son');if(v===1||v===2)AUD.mode=v;}catch(e){}
+AUD.unlock=function(from){
+  try{
+    if(!this.ctx){
+      const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+      this.build(new C());
+      this.applyMode(true);
+      this.timer=setInterval(()=>this.sched(),40);
+    }
+    if(this.ctx.state==='suspended'&&!document.hidden)this.ctx.resume().catch(()=>{});
+    if(from==='pad'&&!this.warned)setTimeout(()=>{if(this.ctx&&this.ctx.state!=='running'&&!document.hidden&&!this.warned&&this.mode<2){this.warned=true;note('Pour le son : touche l\'écran une fois.',4);}},600);
+  }catch(e){audErr(e);}
+};
+/* graphe : master -> passe-bas -> limiteur -> sortie ; bus bruitages et musique ; réverbération partagée (réponse
+   générée une fois par contexte) ; bruit blanc, ondes « pulse » (bruitages) et timbres doux des instruments partagés */
+AUD.MUSV=.62;AUD.SFXV=1.6;
+AUD.build=function(c){
+  this.ctx=c;const m=this.master=c.createGain(),lp=c.createBiquadFilter(),cp=c.createDynamicsCompressor();
+  lp.type='lowpass';lp.frequency.value=6500;lp.Q.value=.5;
+  cp.threshold.value=-14;cp.knee.value=6;cp.ratio.value=12;cp.attack.value=.003;cp.release.value=.25;
+  m.gain.value=.9;m.connect(lp);lp.connect(cp);cp.connect(c.destination);
+  this.sfxBus=c.createGain();this.sfxBus.connect(m);
+  this.musDuck=c.createGain();this.musDuck.connect(m);
+  this.musBus=c.createGain();this.musBus.gain.value=this.MUSV;this.sfxBus.gain.value=this.SFXV;this.musBus.connect(this.musDuck);
+  const nb=this.noise=c.createBuffer(1,c.sampleRate,c.sampleRate),d=nb.getChannelData(0);
+  let r=12345;for(let i=0;i<d.length;i++){r=(r*1103515245+12345)&0x7fffffff;d[i]=r/0x3fffffff-1;}
+  this.pulse={};
+  for(const k of [.125,.25]){const n=32,re=new Float32Array(n),im=new Float32Array(n);
+    for(let h=1;h<n;h++)im[h]=2/(h*Math.PI)*Math.sin(h*Math.PI*k)*Math.exp(-h/12);this.pulse[k]=c.createPeriodicWave(re,im);}
+  /* timbres : amplitude des harmoniques 1, 2, 3… */
+  const wave=a=>{const re=new Float32Array(a.length+1),im=new Float32Array(a.length+1);a.forEach((x,i)=>im[i+1]=x);return c.createPeriodicWave(re,im);};
+  this.waves={flute:wave([1,.22,.07,.03]),reed:wave([1,.7,.55,.4,.3,.2,.12,.08]),ooh:wave([1,.35,.12,.05]),
+    bass:wave([1,.6,.32,.18,.08,.04]),harp:wave([1,.45,.2,.12,.05,.03])};
+  /* réverbération : 2,2 s de bruit stéréo qui s'éteint et s'assombrit (aigus amortis plus vite) */
+  const sr=c.sampleRate,n=Math.floor(sr*2.2),ir=c.createBuffer(2,n,sr);
+  for(let ch=0;ch<2;ch++){const x=ir.getChannelData(ch);let y=0;r=777+ch*99;
+    for(let i=0;i<n;i++){r=(r*1103515245+12345)&0x7fffffff;const k=i/sr;y+=((r/0x3fffffff-1)-y)*(.12+.7*Math.exp(-k*2.5));x[i]=k<.015?0:y*Math.exp(-k*2.8);}}
+  const cv=c.createConvolver(),rm=c.createGain(),rs=c.createGain(),ro=c.createGain();cv.buffer=ir;
+  rm.gain.value=.5;rs.gain.value=.15;ro.gain.value=.8;
+  this.musDuck.connect(rm);this.sfxBus.connect(rs);rm.connect(cv);rs.connect(cv);cv.connect(ro);ro.connect(m);
+};
+/* écoute hors ligne (aperçus WAV pour Diego, tools/sons.py) : un air (clé de TUNE) ou 'bruitages' (tous les sons,
+   un toutes les 0,9 s), rendu dans un OfflineAudioContext, rendu en WAV 16 bits stéréo encodé en base64 (crête, niveau RMS en dBFS) */
+AUD.renderWav=function(name,sec){
+  const keep={};for(const k of ['ctx','master','sfxBus','musBus','musDuck','noise','pulse','waves'])keep[k]=this[k];
+  const sr=22050,oc=new OfflineAudioContext(2,Math.ceil(sr*sec),sr);
+  try{
+    this.build(oc);
+    if(name==='bruitages')Object.keys(SFX).forEach((k,i)=>{if(i*.9<sec-1)SFX[k](.05+i*.9);});
+    else{const S=makeSong(name,.05);
+      while(S.t<sec-.5&&!(S.s.once&&S.i>=S.s.m.length)){songStep(S,S.i,S.t);S.i++;S.t+=S.sp;}}
+  }finally{Object.assign(this,keep);}
+  return oc.startRendering().then(buf=>{
+    const L=buf.getChannelData(0),R=buf.getChannelData(1),n=L.length,b=new DataView(new ArrayBuffer(44+n*4)),w=(o,s)=>{for(let i=0;i<s.length;i++)b.setUint8(o+i,s.charCodeAt(i));};
+    w(0,'RIFF');b.setUint32(4,36+n*4,true);w(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,2,true);
+    b.setUint32(24,sr,true);b.setUint32(28,sr*4,true);b.setUint16(32,4,true);b.setUint16(34,16,true);w(36,'data');b.setUint32(40,n*4,true);
+    let peak=0,sq=0;for(let i=0;i<n;i++)for(let k=0;k<2;k++){const v=Math.max(-1,Math.min(1,(k?R:L)[i]));peak=Math.max(peak,Math.abs(v));sq+=v*v;b.setInt16(44+i*4+k*2,v*32767,true);}
+    let str='';const u=new Uint8Array(b.buffer);for(let i=0;i<u.length;i+=32768)str+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
+    const rms=20*Math.log10(Math.sqrt(sq/(2*n))+1e-9);
+    return {wav:btoa(str),peak,rms};
+  });
+};
+/* 0 tout, 1 sans musique, 2 muet */
+AUD.applyMode=function(now){
+  if(!this.ctx)return;const t=this.ctx.currentTime,k=now?.001:.08;
+  this.sfxBus.gain.setTargetAtTime(this.mode===2?0:this.SFXV,t,k);
+  this.musBus.gain.setTargetAtTime(this.mode===0?this.MUSV:0,t,k);
+  if(this.mode!==0)this.stopSong(.2);else if(!this.song)this.songName='';   /* musique remise : audioTick relance l'air */
+};
+function setSnd(m){
+  AUD.mode=((m%3)+3)%3;try{localStorage.setItem('palais-son',String(AUD.mode));}catch(e){}
+  AUD.applyMode();sndUI();
+  if(AUD.mode<2)snd('ok');
+}
+/* icône du bouton Son : haut-parleur ; ondes + note dorée = tout ; ondes seules = sans musique ; croix rouge = muet */
+function sndUI(){
+  const m=AUD.mode,b=$('sndb');
+  if(b){
+    b.querySelector('.sndic').innerHTML='<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M1 5h4l5-4v14l-5-4H1z" fill="#e8e2d0" stroke="#000" stroke-width="1"/>'
+      +(m<2?'<path d="M12.5 5.5q2 2.5 0 5M14.5 3.5q3.5 4.5 0 9" fill="none" stroke="#e8e2d0" stroke-width="1.6"/>':'<path d="M13 4.5l7 7M20 4.5l-7 7" stroke="#e23b3b" stroke-width="2.2"/>')
+      +(m===0?'<path d="M18.5 1.5v6.5" stroke="#f2c230" stroke-width="1.4"/><circle cx="17.3" cy="8.3" r="1.7" fill="#f2c230"/><path d="M18.5 1.5l2.5 1.2" stroke="#f2c230" stroke-width="1.4"/>':'')+'</svg>';
+    b.querySelector('b').textContent=SND_SHORT[m];b.setAttribute('aria-pressed',String(m<2));b.title=SND_NAMES[m]+' (touche N)';b.setAttribute('aria-label',SND_NAMES[m]);
+  }
+  const pb=$('sndp');if(pb)pb.textContent=SND_NAMES[m].toUpperCase();
+}
+/* ---- voix de base ---- */
+function aT(){return AUD.ctx.currentTime;}
+/* note d'oscillateur : f fréquence, d durée, v volume, w forme (sine, triangle, square, sawtooth, p25, p12),
+   f2 glissé vers, a attaque, lp passe-bas, out bus de sortie, t départ */
+function voice(o){
+  const c=AUD.ctx,t=o.t!=null?o.t:c.currentTime,d=o.d||.1,a=o.a||.005,os=c.createOscillator(),g=c.createGain();
+  if(o.w==='p25'||o.w==='p12')os.setPeriodicWave(AUD.pulse[o.w==='p25'?.25:.125]);else os.type=o.w||'triangle';
+  os.frequency.setValueAtTime(o.f,t);if(o.f2)os.frequency.exponentialRampToValueAtTime(Math.max(30,o.f2),t+d);
+  if(o.det)os.detune.setValueAtTime(o.det,t);
+  os.start(t);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(o.v||.05,t+a);
+  if(o.sus!=null){g.gain.setTargetAtTime(o.v*o.sus,t+a,.06);g.gain.setTargetAtTime(0,t+d,.03);os.stop(t+d+.2);}
+  else{g.gain.exponentialRampToValueAtTime(.0005,t+d);os.stop(t+d+.02);}
+  let n=os;if(o.lp){const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=o.lp;os.connect(f);n=f;}
+  n.connect(g);g.connect(o.out||AUD.sfxBus);
+}
+/* bruit filtré (souffle, explosion, charleston) : ft type de filtre, ff fréquence (ff2 glissé) */
+function hiss(o){
+  const c=AUD.ctx,t=o.t!=null?o.t:c.currentTime,d=o.d||.1,s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();
+  s.buffer=AUD.noise;s.loop=true;f.type=o.ft||'bandpass';f.frequency.setValueAtTime(o.ff||1000,t);if(o.q)f.Q.value=o.q;
+  if(o.ff2)f.frequency.exponentialRampToValueAtTime(o.ff2,t+d);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(o.v||.05,t+(o.a||.003));g.gain.exponentialRampToValueAtTime(.0005,t+d);
+  s.connect(f);f.connect(g);g.connect(o.out||AUD.sfxBus);s.start(t,Math.random()*.5);s.stop(t+d+.02);
+}
+function audErr(e){AUD.errors++;AUD.lastErr=String(e&&e.message||e);}
+const NOTE=n=>440*Math.pow(2,(n-69)/12);
+/* ---- bruitages : courts, doux (pas d'aigus perçants), un nom = un sens ---- */
+const SFX={
+  swing:t=>{hiss({t,d:.12,ff:2400,ff2:700,q:1.2,v:.11});voice({t,f:330,f2:220,d:.07,w:'triangle',v:.03});},
+  hit:t=>{voice({t,f:260,f2:110,d:.09,w:'p25',v:.06,lp:2200});hiss({t,d:.05,ff:1500,v:.06});},
+  kill:t=>{[72,67,60].forEach((n,i)=>voice({t:t+i*.05,f:NOTE(n),d:.09,w:'p25',v:.045,lp:2600}));hiss({t,d:.22,ft:'lowpass',ff:1200,ff2:200,v:.07});},
+  hurt:t=>{voice({t,f:330,f2:150,d:.18,w:'p25',v:.06,lp:1800});voice({t,f:320,f2:145,d:.18,w:'square',v:.025,lp:1200});},
+  death:t=>{[67,66,63,62,58,55].forEach((n,i)=>voice({t:t+i*.16,f:NOTE(n),d:i===5?.6:.16,w:'triangle',v:.08}));},
+  chest:t=>{[60,64,67,72].forEach((n,i)=>voice({t:t+i*.09,f:NOTE(n),d:.14,w:'p25',v:.04,lp:3000}));voice({t:t+.36,f:NOTE(76),d:.5,w:'triangle',v:.06});voice({t:t+.36,f:NOTE(84),d:.5,w:'sine',v:.025});},
+  item:t=>{voice({t,f:NOTE(79),d:.08,w:'triangle',v:.06});voice({t:t+.07,f:NOTE(86),d:.2,w:'triangle',v:.06});},
+  heart:t=>{voice({t,f:NOTE(76),d:.1,w:'sine',v:.07});voice({t:t+.08,f:NOTE(81),d:.18,w:'sine',v:.07});},
+  coin:t=>{[84,88,91].forEach((n,i)=>voice({t:t+i*.045,f:NOTE(n),d:.1,w:'sine',v:.05}));},
+  potion:t=>{[69,73,76,81].forEach((n,i)=>voice({t:t+i*.05,f:NOTE(n),d:.12,w:'sine',v:.05}));},
+  door:t=>{hiss({t,d:.3,ft:'lowpass',ff:900,ff2:300,v:.06});voice({t,f:NOTE(55),d:.12,w:'triangle',v:.06});voice({t:t+.1,f:NOTE(62),d:.25,w:'triangle',v:.06});},
+  locked:t=>{voice({t,f:110,f2:90,d:.1,w:'p25',v:.06,lp:900});voice({t:t+.11,f:98,f2:80,d:.12,w:'p25',v:.06,lp:900});},
+  fuse:t=>{hiss({t,d:.35,ft:'highpass',ff:3500,v:.04});voice({t,f:NOTE(64),f2:NOTE(70),d:.1,w:'triangle',v:.035});},
+  boom:t=>{hiss({t,d:.7,ft:'lowpass',ff:1400,ff2:90,v:.2,a:.005});voice({t,f:90,f2:32,d:.5,w:'sine',v:.18});},
+  secret:t=>{[67,71,74,79,83].forEach((n,i)=>voice({t:t+.15+i*.07,f:NOTE(n),d:.16,w:'triangle',v:.045}));},
+  arrow:t=>{hiss({t,d:.12,ff:3200,ff2:1200,q:2,v:.06});voice({t,f:880,f2:520,d:.08,w:'triangle',v:.03});},
+  beam:t=>{voice({t,f:NOTE(81),f2:NOTE(93),d:.2,w:'p12',v:.035,lp:3500});voice({t,f:NOTE(88),f2:NOTE(100),d:.2,w:'sine',v:.03});},
+  push:t=>{hiss({t,d:.28,ft:'lowpass',ff:420,v:.12});voice({t,f:70,f2:55,d:.25,w:'triangle',v:.06});},
+  stairs:t=>{[60,64,67,72,67].forEach((n,i)=>voice({t:t+i*.06,f:NOTE(n),d:.1,w:'triangle',v:.045}));},
+  ladder:t=>{[72,67,64,60].forEach((n,i)=>voice({t:t+i*.07,f:NOTE(n),d:.1,w:'triangle',v:.045}));},
+  save:t=>{[72,76,79,84].forEach((n,i)=>voice({t:t+i*.11,f:NOTE(n),d:.5,w:'sine',v:.05}));voice({t:t+.44,f:NOTE(91),d:.7,w:'sine',v:.02});},
+  boss:t=>{voice({t,f:NOTE(33),d:1.1,w:'sawtooth',v:.07,a:.3,lp:500});voice({t,f:NOTE(33),det:14,d:1.1,w:'sawtooth',v:.07,a:.3,lp:500});voice({t:t+.4,f:NOTE(39),d:.8,w:'p25',v:.03,a:.2,lp:900});},
+  talk:t=>{for(let i=0;i<4;i++)voice({t:t+i*.09,f:NOTE(55+((i*5+3)%7)),d:.06,w:'p25',v:.03,lp:1800});},
+  bossHit:t=>{voice({t,f:180,f2:70,d:.16,w:'p25',v:.08,lp:1500});hiss({t,d:.1,ft:'lowpass',ff:1800,v:.08});},
+  bossDown:t=>{hiss({t,d:1,ft:'lowpass',ff:1600,ff2:80,v:.18});voice({t,f:110,f2:35,d:.9,w:'sine',v:.15});
+    [60,64,67,72,76].forEach((n,i)=>voice({t:t+.9+i*.08,f:NOTE(n),d:.2,w:'p25',v:.04,lp:3000}));},
+  bijou:t=>{[72,76,79,84,79,84,88].forEach((n,i)=>voice({t:t+i*.08,f:NOTE(n),d:i===6?.6:.12,w:'p25',v:.04,lp:3200}));voice({t:t+.48,f:NOTE(60),d:.7,w:'triangle',v:.07});},
+  parry:t=>{voice({t,f:1320,d:.08,w:'sine',v:.05});voice({t,f:1980,d:.05,w:'sine',v:.025});},
+  nope:t=>{voice({t,f:160,f2:130,d:.1,w:'p25',v:.04,lp:900});},
+  tick:t=>{voice({t,f:NOTE(81),d:.035,w:'triangle',v:.035});},
+  ok:t=>{voice({t,f:NOTE(76),d:.06,w:'triangle',v:.045});voice({t:t+.05,f:NOTE(83),d:.1,w:'triangle',v:.045});},
+  back:t=>{voice({t,f:NOTE(76),d:.06,w:'triangle',v:.04});voice({t:t+.05,f:NOTE(69),d:.1,w:'triangle',v:.04});},
+  pause:t=>{voice({t,f:NOTE(79),d:.08,w:'triangle',v:.045});voice({t:t+.08,f:NOTE(72),d:.14,w:'triangle',v:.045});}
+};
+function snd(name){
+  if(!AUD.ctx||AUD.mode===2||AUD.ctx.state!=='running')return;
+  try{const f=SFX[name];if(f){f(aT()+.005);AUD.sfxN++;}}catch(e){audErr(e);}
+}
+/* ancienne petite note (gardée pour les sons sans nom) : passe par le bus des bruitages, adoucie */
+function sfx(f,d,type,vol,slide){
+  if(!AUD.ctx||AUD.mode===2||AUD.ctx.state!=='running')return;
+  try{voice({f,f2:slide?Math.max(40,f+slide):0,d,w:type==='square'?'p25':type||'triangle',v:Math.min(.07,vol||.04),lp:type==='sawtooth'||type==='square'?1800:0});AUD.sfxN++;}catch(e){audErr(e);}
+}
+/* ---- musique : airs originaux, ambiance « RPG Super Nintendo » (Diego, 2e écoute, 20/12/2026) ----
+   Inspiré du style (instruments doux, écho, harmonies modales) ; aucune mélodie, aucun accord, aucun son repris d'un jeu.
+   Un air = des pistes posées en croches (8 par mesure, 16 mesures pour les boucles) :
+   mel / cm : mélodie et contre-chant (« C5 », « F#4 », « Bb3 » ; « - » = la note continue ; « . » = silence ; « | » = barre) ;
+   ch : un accord par mesure (Cmaj7, Am9, D/C, Bbadd9, Gsus4…), tenu par la nappe (pad) ;
+   bass : motif d'une mesure (R fondamentale ou basse de l'accord, 5 quinte, 8 octave, 3 tierce, - tenu, . silence) ;
+   arp : motif en doubles croches (chiffre = note de l'accord en montant, . rien) ; drum : k grosse caisse douce,
+   s caisse claire feutrée, h maracas, K tambour grave, T / t timbale (fondamentale / quinte), r roulement de timbale.
+   ins : instrument de chaque piste (voir INS) ; vol : volume de l'air (1 par défaut). TUNE : un air par moment du jeu, avec ses variantes (ton, tempo,
+   instruments, motifs) : les étages reprennent le même thème du palais, orchestré autrement. */
+const NN={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+const pc=s=>(NN[s[0]]+(s[1]==='#'?1:s[1]==='b'?-1:0)+12)%12;
+function parseMel(s){return s?s.replace(/\|/g,' ').trim().split(/\s+/).map(x=>x==='-'?-1:x==='.'?-2:12*(+x.slice(-1)+1)+pc(x)):null;}
+const QUAL={'':[0,4,7],m:[0,3,7],maj7:[0,4,7,11],m7:[0,3,7,10],'7':[0,4,7,10],add9:[0,4,7,14],madd9:[0,3,7,14],sus2:[0,2,7],
+  sus4:[0,5,7],'7sus4':[0,5,7,10],m9:[0,3,7,10,14],maj9:[0,4,7,11,14],'6':[0,4,7,9],m6:[0,3,7,9],'6sus':[0,5,7,9]};
+function parseChord(x){const m=/^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(x),r=pc(m[1]);if(!QUAL[m[2]])throw new Error('accord '+x);return {r,iv:QUAL[m[2]],b:m[3]?pc(m[3]):r};}
+const SONGS={
+  /* titre : ré majeur aux couleurs lydiennes, 72, célesta sur cordes et harpe, sans batterie */
+  titre:{bpm:72,ins:{lead:'bell',cm:'strings',pad:'strings',arp:'harp',bass:'bass'},
+    mel:'A5 - - - - - F#5 - | G#5 - - - - - E5 - | F#5 - - - D5 - - - | C#5 - - - - - . . | B4 - - D5 F#5 - - - | E5 - - - G5 - - - | A5 - - - - - G5 - | E5 - - - - - . . |'
+       +'A5 - - - B5 - A5 - | G#5 - - - - - B5 - | C#6 - - - B5 - F#5 - | D5 - - - - - . . | E5 - - - G5 - B5 - | Bb5 - - - A5 - G5 - | F#5 - - - E5 - - - | D5 - - - - - - - ',
+    cm:'. . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . . |'
+      +'F#4 - - - - - - - | E4 - - - - - - - | D4 - - - - - - - | B3 - - - - - - - | B3 - - - - - - - | D4 - - - - - - - | A3 - - - - - - - | A3 - - - - - - - ',
+    ch:'Dmaj7 E/D Bm7 F#m7 Gmaj7 Em7 A7sus4 A Dmaj7 E/D Bm9 Gmaj7 Em9 Gm6 D/A Dadd9',
+    bass:'R - - - - - - -',arp:'0.2.4.2.3.5.4.2.',drum:''},
+  /* thème du palais, écrit en do (couleurs lydienne D/C et mixolydienne Bb) ; chaque étage le transpose et l'orchestre */
+  palais:{bpm:86,ins:{lead:'flute',pad:'strings',arp:'harp',bass:'bass'},
+    mel:'E5 - - D5 E5 - G5 - | F#5 - - - A4 - - - | B4 - - A4 B4 - D5 - | C5 - - - - - . . | A4 - - G4 A4 - C5 - | D5 - - E5 D5 - B4 - | G4 - - - E5 - D5 - | E5 - - - - - . . |'
+       +'C6 - - B5 A5 - E5 - | G5 - - - D5 - E5 - | F5 - - E5 D5 - A4 - | B4 - - - D5 - G5 - | A5 - - G5 E5 - C5 - | D5 - - - F5 - - - | E5 - D5 - C5 - D5 - | C5 - - - - - . . ',
+    cm:'G4 - - - - - - - | A4 - - - F#4 - - - | G4 - - - - - - - | E4 - - - G4 - - - | F4 - - - - - - - | G4 - - - - - - - | B4 - - - G4 - - - | A4 - - - - - - - |'
+      +'A4 - - - C5 - - - | B4 - - - - - - - | A4 - - - - - - - | G4 - - - F4 - - - | C5 - - - - - - - | Bb4 - - - - - - - | G4 - - - F4 - - - | E4 - - - - - - - ',
+    ch:'Cmaj7 D/C Em7 Am7 Fmaj7 G6 Em7 Am7 Fmaj7 Em7 Dm9 G Fmaj7 Bbadd9 Gsus4 Cadd9',
+    bass:'R - - - 5 - - -',arp:'0.1.2.3.4.3.2.1.',drum:'k...h.h.'},
+  /* étage -1 : la cave, ré dorien sur pédale, 64, flûte grave et chœur, beaucoup d'écho */
+  cave:{bpm:64,vol:.75,ins:{lead:'flute',pad:'choir',arp:'harp',bass:'bass'},
+    mel:'A4 - - - - - . . | . . C5 - D5 - - - | E5 - - - - - . . | . . D5 - B4 - - - | G4 - - - - - . . | . . . . E4 - G4 - | F4 - - - - - - - | E4 - - - . . . . |'
+       +'. . A4 - - - D5 - | F5 - - - E5 - - - | D5 - - - - - . . | . . Bb4 - A4 - G4 - | F4 - - - - - A4 - | G4 - - - E4 - - - | D4 - - - - - . . | C#4 - - - - - . . ',
+    ch:'Dm9 Dm9 Em7/D Em7/D C/D C/D Bbmaj7 Asus4 Dm9 Dm9 Gm7/D Gm7/D Bbmaj7 C Asus4 A',
+    bass:'R - - - - - - - - - - - - - - -',arp:'0.......2.......4...............',drum:'K...............................'},
+  /* reine : mi mineur (couleur phrygienne F/E), 112, cordes, pizzicati, chœur ; tendu sans être aigu */
+  reine:{bpm:112,ins:{lead:'strings',pad:'choir',arp:'pizz',bass:'bass'},
+    mel:'E4 - - - - - B3 - | G4 - - F#4 E4 - - - | E4 - - - - - G4 - | B4 - - - A4 - G4 - | A4 - - - - - E4 - | C5 - - B4 A4 - - - | B4 - - - E4 - - - | D#4 - - - F#4 - A4 - |'
+       +'G4 - - - - - B4 - | C5 - - - B4 - - - | E5 - - - D5 - B4 - | C5 - - - - - A4 - | A4 - - - C5 - E5 - | E5 - - - D5 - C5 - | B4 - - - - - A4 - | F#4 - - - D#4 - B3 - ',
+    ch:'Em Em C C Am Am Bsus4 B7 Em F/E Em F/E Am C Bsus4 B',
+    bass:'R - R - 5 - R 8',arp:'0.2.1.2.0.2.1.3.',drum:'k.h.s.h.k.hks.h.'},
+  /* roi : son air à lui, do mineur éolien, 92, cuivres, cordes graves, timbales, coups de harpe ; majestueux et lourd */
+  roi:{bpm:92,ins:{lead:'brass',pad:'strings',arp:'harp',bass:'bass'},
+    mel:'C5 - - G4 C5 - Eb5 - | G5 - - - - - . . | Ab5 - - G5 F5 - Eb5 - | D5 - - - Bb4 - - - | C5 - - G4 C5 - Eb5 - | F5 - - Eb5 D5 - C5 - | Ab4 - - - C5 - F5 - | D5 - - - B4 - G4 - |'
+       +'C5 - - - Eb5 - Ab5 - | F5 - - - D5 - Bb4 - | G5 - - - - - Eb5 - | C5 - - - Eb5 - - - | F5 - - G5 Ab5 - F5 - | Ab5 - - - F5 - Db5 - | C5 - - - D5 - - - | B4 - - - - - G4 - ',
+    ch:'Cm Cm Ab Bb Cm Cm Fm G Ab Bb Eb Ab Fm Db Gsus4 G',
+    bass:'R - - - R - 5 -',arp:'01234...........',drum:'T..t..s.T.T.s.ss'},
+  /* fin : fanfare chaude, do majeur, 96, une seule fois */
+  fin:{bpm:96,once:true,ins:{lead:'brass',pad:'strings',arp:'harp',bass:'bass'},
+    mel:'G4 - C5 - E5 - G5 - | A5 - - G5 F5 - E5 - | D5 - - - G5 - - - | F5 - - - A5 - - - | G5 - - - - - - - | C6 - - - - - - - ',
+    ch:'C F G Bbmaj7 Gsus4 Cadd9',
+    bass:'R - - - - - - -',arp:'0123456.........',drum:'T....... ....s... T...T... ....s.s. rrrrrrrr T.......'}
+};
+/* moments du jeu : air, transposition (demi-tons), tempo, instruments et motifs propres */
+const TUNE={titre:{s:'titre'},
+  RC:{s:'palais',tr:-7,bpm:86},                                                              /* fa majeur : flûte et harpe */
+  '1':{s:'palais',tr:-3,bpm:94,ins:{lead:'bell',cm:'flute',pad:'choir',arp:'marimba'},arp:'0.2.1.3.2.4.3.5.',drum:'k.h.k.h.'},  /* la majeur, plus clair */
+  '2':{s:'palais',tr:-9,bpm:76,ins:{lead:'reed',cm:'strings',pad:'horn',arp:'harp'},arp:'0...2...4...2...',bass:'R - - - - - 5 -',drum:'T...............'},  /* mi bémol, solennel */
+  '-1':{s:'cave'},reine:{s:'reine'},roi:{s:'roi'},fin:{s:'fin'}};
+for(const k in SONGS){const s=SONGS[k];s.m=parseMel(s.mel);s.cm=parseMel(s.cm);s.c=s.ch.split(/\s+/).map(parseChord);s.cs=s.m.length/s.c.length;}
+/* volume et place (panoramique) de chaque piste */
+const MIXV={lead:.14,cm:.07,pad:.035,arp:.06,bass:.11,drum:1},PAN={lead:0,cm:-.3,pad:-.15,arp:.35,bass:0,drum:.1};
+/* ---- instruments : chaque note = quelques nœuds (2 à 5), libérés à la fin de la note ---- */
+function osc(c,w,f,t,e,det){const o=c.createOscillator();if(typeof w==='string')o.type=w;else o.setPeriodicWave(w);o.frequency.setValueAtTime(f,t);if(det)o.detune.setValueAtTime(det,t);o.start(t);o.stop(e);return o;}
+/* enveloppe : attaque a jusqu'à v, maintien v*sus, relâche (constante de temps rel) à t+d */
+function env(g,t,a,v,d,rel,sus){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);if(sus<1)g.gain.setTargetAtTime(v*sus,t+a,.25);g.gain.setTargetAtTime(0,t+Math.max(d,a+.01),rel);return t+Math.max(d,a+.01)+rel*6;}
+/* bois (flûte, hautbois) : forme d'onde douce, vibrato qui arrive après l'attaque, petit souffle au début */
+function wind(c,out,f,t,d,v,wave,a,lp){
+  const g=c.createGain(),e=env(g,t,a,v,d,.07,.85),o=osc(c,wave,f,t,e);let n=o;
+  if(lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=lp;o.connect(fl);n=fl;}
+  if(d>.45){const l=osc(c,'sine',5.2,t,e),lg=c.createGain();lg.gain.setValueAtTime(0,t);lg.gain.setValueAtTime(0,t+.25);lg.gain.linearRampToValueAtTime(f*.0055,t+.7);l.connect(lg);lg.connect(o.frequency);}
+  n.connect(g);g.connect(out);
+  if(d>.25)hiss({t,d:.1,ff:Math.min(5000,f*2),q:1.2,v:v*.22,a:.02,out});
+}
+/* ensemble (cordes, chœur, cuivres) : deux oscillateurs désaccordés dans un passe-bas */
+function ens(c,out,f,t,d,v,w,det,a,rel,lp,lp0){
+  const g=c.createGain(),fl=c.createBiquadFilter(),e=env(g,t,a,v,d,rel,1);fl.type='lowpass';fl.Q.value=.6;
+  if(lp0){fl.frequency.setValueAtTime(lp0,t);fl.frequency.linearRampToValueAtTime(lp*1.5,t+a*1.2);fl.frequency.setTargetAtTime(lp,t+a*1.2,.2);}else fl.frequency.value=lp;
+  osc(c,w,f,t,e,-det).connect(fl);osc(c,w,f,t,e,det).connect(fl);fl.connect(g);g.connect(out);
+}
+/* percussion accordée (harpe, célesta, marimba, pizzicato) : attaque nette, décroissance libre */
+function pluck(c,out,f,t,v,w,tc,lp){
+  const g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.setTargetAtTime(0,t+.004,tc);
+  const o=osc(c,w,f,t,t+tc*6);if(lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=lp;o.connect(fl);fl.connect(g);}else o.connect(g);g.connect(out);return o;
+}
+const INS={
+  flute:(c,o,f,t,d,v)=>wind(c,o,f,t,d,v,AUD.waves.flute,.06,0),
+  reed:(c,o,f,t,d,v)=>wind(c,o,f,t,d,v*.8,AUD.waves.reed,.05,2400),
+  strings:(c,o,f,t,d,v,pad)=>ens(c,o,f,t,d,v,'sawtooth',7,pad?.35:.1,pad?.18:.1,pad?1500:2000),
+  choir:(c,o,f,t,d,v)=>ens(c,o,f,t,d,v*1.6,AUD.waves.ooh,6,.4,.25,1800),
+  horn:(c,o,f,t,d,v)=>ens(c,o,f,t,d,v,'sawtooth',5,.3,.2,900,400),
+  brass:(c,o,f,t,d,v)=>ens(c,o,f,t,d,v,'sawtooth',5,.06,.08,1500,350),
+  bass:(c,o,f,t,d,v)=>{const g=c.createGain(),fl=c.createBiquadFilter(),e=env(g,t,.012,v,d,.06,.6);fl.type='lowpass';fl.frequency.value=900;osc(c,AUD.waves.bass,f,t,e).connect(fl);fl.connect(g);g.connect(o);},
+  harp:(c,o,f,t,d,v)=>{pluck(c,o,f,t,v,AUD.waves.harp,.28+80/f,0);},
+  pizz:(c,o,f,t,d,v)=>{pluck(c,o,f,t,v*1.3,'sawtooth',.08,1300);},
+  marimba:(c,o,f,t,d,v)=>{pluck(c,o,f,t,v,'sine',.16,0);pluck(c,o,f*4,t,v*.25,'sine',.025,0);},
+  /* célesta / cloche douce : modulation de fréquence qui s'éteint vite (attaque brillante, son rond ensuite) */
+  bell:(c,o,f,t,d,v)=>{const tc=.22+Math.min(d,1.5)*.35,car=pluck(c,o,f,t,v,'sine',tc,0),m=osc(c,'sine',f*4,t,t+tc*6),mg=c.createGain();
+    mg.gain.setValueAtTime(f*1.2,t);mg.gain.exponentialRampToValueAtTime(f*.04,t+.35);m.connect(mg);mg.connect(car.frequency);}
+};
+/* batterie douce et timbales (f : fondamentale de l'accord) */
+function drum(S,ch,t,f){
+  const c=AUD.ctx,o=S.ch.drum;
+  if(ch==='k')voice({t,f:120,f2:48,d:.16,w:'sine',v:.13,out:o});
+  else if(ch==='K')voice({t,f:75,f2:38,d:.5,w:'sine',v:.16,out:o});
+  else if(ch==='s'){hiss({t,d:.13,ff:1500,q:.6,v:.035,out:o});voice({t,f:180,f2:140,d:.07,w:'triangle',v:.025,out:o});}
+  else if(ch==='h')hiss({t,d:.06,ft:'highpass',ff:4500,v:.012,a:.012,out:o});
+  else if(ch==='T'||ch==='t'||ch==='r'){
+    const ff=ch==='t'?f*1.5:f,v=ch==='r'?.05:.13,tc=ch==='r'?.12:.4,g=c.createGain(),p=osc(c,'sine',ff*1.04,t,t+tc*6),q=osc(c,'sine',ff*1.5,t,t+tc*3),g2=c.createGain();
+    p.frequency.exponentialRampToValueAtTime(ff,t+.08);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.006);g.gain.setTargetAtTime(0,t+.006,tc);
+    g2.gain.setValueAtTime(v*.35,t);g2.gain.setTargetAtTime(0,t,tc*.4);p.connect(g);q.connect(g2);g.connect(o);g2.connect(o);
+    hiss({t,d:.08,ft:'lowpass',ff:700,v:v*.4,out:o});
+    if(ch==='r'&&!S.half)drum(Object.assign({},S,{half:1}),'r',t+S.sp/2,f);   /* roulement : deux coups par croche */
+  }else return;AUD.notes++;
+}
+/* un air prêt à jouer : pistes (gain + panoramique) et écho (retard filtré, comme la puce son de la Super Nintendo) */
+function makeSong(name,t){
+  const v=TUNE[name];if(!v)return null;
+  const s=SONGS[v.s],c=AUD.ctx,bpm=v.bpm||s.bpm,sp=60/bpm/2,g=c.createGain(),strip=x=>(x||'').replace(/\s/g,'');
+  const S={name,s,tr:v.tr||0,sp,i:0,t,g,vol:v.vol||s.vol||1,ins:Object.assign({},s.ins,v.ins),arp:strip(v.arp||s.arp),bass:(v.bass||s.bass).split(/\s+/),drum:strip(v.drum!=null?v.drum:s.drum),ch:{}};
+  g.gain.value=S.vol;g.connect(AUD.musBus);
+  const dl=c.createDelay(1),fb=c.createGain(),lp=c.createBiquadFilter(),send=c.createGain();
+  dl.delayTime.value=Math.min(.42,Math.max(.24,sp));fb.gain.value=.32;lp.type='lowpass';lp.frequency.value=2200;send.gain.value=.3;
+  send.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(g);
+  for(const k in MIXV){const cg=c.createGain();cg.gain.value=MIXV[k];let n=cg;
+    if(c.createStereoPanner){const p=c.createStereoPanner();p.pan.value=PAN[k];cg.connect(p);n=p;}
+    n.connect(g);if(k==='lead'||k==='cm'||k==='arp')n.connect(send);S.ch[k]=cg;}
+  return S;
+}
+function playIns(S,k,f,t,d,pad){const fn=INS[S.ins[k]];if(fn){fn(AUD.ctx,S.ch[k],f,t,d,1,pad);AUD.notes++;}}
+function held(arr,j,n,max){let l=1;while(l<max&&arr[(j+l)%n]===-1)l++;return l;}
+/* pose la croche i de l'air S au temps t */
+function songStep(S,i,t){
+  const s=S.s,n=s.m.length,j=i%n,sp=S.sp,tr=S.tr,c=s.c[Math.floor(j/s.cs)%s.c.length];
+  for(const [k,arr] of [['lead',s.m],['cm',s.cm]]){
+    if(!arr||!S.ins[k])continue;const m=arr[j];
+    if(m>=0)playIns(S,k,NOTE(m+tr),t,held(arr,j,n,16)*sp*.96);
+  }
+  /* nappe : l'accord, sans sa fondamentale s'il a 4 notes ou plus (la basse la joue), resserré autour du do médian */
+  if(j%s.cs===0&&S.ins.pad){let r=48+(c.r+tr+120)%12;if(r>55)r-=12;
+    for(const iv of (c.iv.length>3?c.iv.slice(1):c.iv)){let x=r+iv;while(x<52)x+=12;while(x>70)x-=12;playIns(S,'pad',NOTE(x),t,s.cs*sp+.05,true);}}
+  /* basse */
+  const bt=S.bass[j%S.bass.length],b0=36+(c.b+tr+120)%12-((c.b+tr+120)%12>9?12:0);
+  if(bt&&'R583'.includes(bt)){const x=bt==='R'?b0:bt==='5'?b0+7:bt==='8'?b0+12:b0+c.iv[1];
+    let l=1;while(l<16&&S.bass[(j+l)%S.bass.length]==='-')l++;playIns(S,'bass',NOTE(x),t,l*sp*.92);}
+  /* arpège : deux doubles croches par croche */
+  if(S.arp&&S.ins.arp){let r=60+(c.r+tr+120)%12;if(r>66)r-=12;const tones=[...new Set(c.iv.map(x=>x%12))].sort((a,b)=>a-b).map(x=>r+x);
+    for(let h=0;h<2;h++){const ch=S.arp[(j*2+h)%S.arp.length];if(ch>='0'&&ch<='9'){const q=+ch,x=tones[q%tones.length]+12*Math.floor(q/tones.length);playIns(S,'arp',NOTE(x),t+h*sp/2,sp);}}}
+  /* batterie */
+  if(S.drum){const dch=S.drum[j%S.drum.length];if(dch!=='.')drum(S,dch,t,NOTE(41+(c.r+tr+115)%12));}
+}
+AUD.play=function(name){
+  if(this.songName===name)return;
+  this.stopSong(.8);this.songName=name;
+  if(!name||!this.ctx||this.mode!==0)return;
+  const t=this.ctx.currentTime,S=makeSong(name,t+.12);if(!S)return;
+  S.g.gain.setValueAtTime(0,t);S.g.gain.setTargetAtTime(S.vol,t+.15,.3);
+  this.song=S;
+};
+AUD.stopSong=function(fade){
+  const S=this.song;this.song=null;this.songName='';
+  if(!S||!this.ctx)return;const t=this.ctx.currentTime;
+  S.g.gain.cancelScheduledValues(t);S.g.gain.setValueAtTime(S.g.gain.value,t);S.g.gain.setTargetAtTime(0,t,(fade||.4)/3);
+  setTimeout(()=>{try{S.g.disconnect();}catch(e){}},(fade||.4)*1000+600);
+};
+/* séquenceur : posé toutes les 40 ms, il pose les croches des 0,25 s à venir */
+AUD.sched=function(){
+  const S=this.song;if(!S||!this.ctx||this.ctx.state!=='running')return;
+  try{
+    const now=this.ctx.currentTime;
+    if(S.t<now-.1)S.t=now+.05;    /* onglet ralenti ou reprise : on saute plutôt que de tout jouer d'un coup */
+    while(S.t<now+.25){
+      if(S.s.once&&S.i>=S.s.m.length){this.song=null;setTimeout(()=>{try{S.g.disconnect();}catch(e){}},8000);break;}   /* fanfare finie : les queues sonnent, puis on débranche */
+      songStep(S,S.i,S.t);S.i++;S.t+=S.sp;
+    }
+  }catch(e){audErr(e);this.song=null;}
+};
+/* appelé à chaque image : quel air pour l'écran en cours ? (une comparaison, sauf au changement) */
+function audioTick(){
+  if(!AUD.ctx)return;
+  let w='';
+  if(mode==='title')w='titre';
+  else if(mode==='win')w='fin';
+  else if(mode==='dead')w='';
+  else{
+    const b=allBosses.find(b=>b.f===cur&&b.awake&&!b.dead);
+    w=b?(b.kind==='k'?'roi':'reine'):cur;
+  }
+  if(w!==AUD.want){AUD.want=w;if(AUD.mode===0)AUD.play(w);}
+  else if(AUD.mode===0&&!AUD.song&&AUD.songName!==w&&w)AUD.play(w);
+  const duck=(mode==='pause'||mode==='map')?.3:1;
+  if(duck!==AUD.duck){AUD.duck=duck;AUD.musDuck.gain.setTargetAtTime(duck,AUD.ctx.currentTime,.12);}
+}
+/* page en arrière-plan : silence complet (contexte suspendu), reprise au retour */
+document.addEventListener('visibilitychange',()=>{if(!AUD.ctx)return;if(document.hidden)AUD.ctx.suspend().catch(()=>{});else AUD.ctx.resume().catch(()=>{});});
+/* premier geste : toucher ou touche (le bouton de manette : dans input.poll) */
+addEventListener('pointerdown',()=>AUD.unlock('touch'),true);
+addEventListener('keydown',()=>AUD.unlock('key'),true);
+
+/* ---------- sprites : src/sprites.js (PalaisArt), rendus une seule fois au chargement ----------
+   Liste des sprites en tête de src/sprites.js. Tout est un canvas 32 x 32 (une case), sauf mention. */
+const ART=PalaisArt.buildArt(),AI=ART.item,FLASH=PalaisArt.flash;
+const HART=ART[HERO.art];   /* sprites du héros courant */
+/* décor et textes propres à un palais (clé = id du niveau, nom du dossier) ; ce qui manque reprend le palais 1.
+   floor : sprite de sol par étage (ART.floor[k]) ; wall : jeu de murs (ART.wall / ART.wall2) ; names : nom de l'étage
+   à l'arrivée ; mapCol : couleur de l'étage sur la carte. Palais 2 (DIRECTION_ARTISTIQUE.md §8) : sol blanc en haut,
+   terre marron au sous-sol, murs gris ; noms d'étage proposés par l'équipe. */
+const DECOS={
+  /* palais 1 : décor par défaut (sans floor ni wall) ; nom (écran de choix), titre et texte de l'écran de fin */
+  'palais-1':{nom:'Le palais des fourmis',finTitre:'Bravo !',fin:''},
+  /* palais 2 : essais (10 essais, Diego 20/12/2026 : chaque mort en enlève un, à 0 le palais recommence) et
+     coeursDepart (10 cœurs au départ pour tous les héros ; le plafond reste celui du héros, maxHp) */
+  'palais-2':{nom:'Le monde méchant',essais:10,coeursDepart:10,violetVide:true,finTitre:'Bravo !',floor:{'1':'w','-1':'m'},wall:'wall2',
+    names:{'1':'Étage 1 : le monde méchant.','-1':'Sous-sol : le terrier des scorpions.'},
+    mapCol:{'1':'#c6c3ce','-1':'#8a5530'},
+    titre:{kicker:'L\'<span class="ea">E</span>pée aux 3 bijoux : le monde méchant',
+      intro:'Le roi scorpion garde le deuxième bijou.<br>Son terrier est sous le palais.<br>Entre par la flèche, en haut à droite.<br>Achève le roi scorpion, reprends le bijou !'},
+    mort:'Les scorpions t\'ont eu',
+    bijou:'Le deuxième bijou ! L\'épée brille encore plus.',
+    fin:'Le roi scorpion est vaincu'}
+};
+const DECO=DECOS[LV.id]||{};
+/* couleur du sol = étage du fichier : -1 marron foncé, RC marron-orange, 1 jaune, 2 orange clair (palais 1) */
+const FLOORKIND=Object.assign({'-1':'d','RC':'o','1':'y','2':'l'},DECO.floor);
+const WALLS=ART[DECO.wall]||ART.wall;
+/* couleurs des éclats de particules (légende de la carte : vert = jeune, rouge = ado, orange = adulte ; scorpions) */
+const ANT={g:{a:'#66bd45'},r:{a:'#d8302a'},o:{a:'#d0561c'},q:{a:'#d63f5c'},k:{a:'#b02828'},sv:{a:'#7cd04e'},sr:{a:'#ee7ab4'},z:{a:'#3a3f5a'}};
+/* icône de l'éclat magique (pas dans le module) : étoile cyan à 4 branches, même moteur que les autres */
+function eclatIcon(){
+  const E=PalaisArt.engine;
+  if(!E.RAMP.beam)E.ramp('beam',['#0e3a5a','#1f78b0','#3fb8e8','#8fe6ff','#e8ffff']);
+  const g=new E.Grid(16,16);
+  E.paint(g,0,0,['.......B','.......B','......BWB','......BWB','.....BWWWB','....BWWWWWB','.BBBWWWWWWWBBB','BWWWWWWwWWWWWWB','.BBBWWWWWWWBBB','....BWWWWWB','.....BWWWB','......BWB','......BWB','.......B','.......B'],{B:['beam',-1],W:['beam',3],w:['white',0]});
+  return E.render(g);
+}
+/* icônes des objets (HUD, objets au sol, objet brandi) */
+const IC={coin:AI.coin[0],heart:AI.heart,hc:AI.heartContainer,piece:AI.heartPiece,bomb:AI.bomb[0],magie:AI.potion,bijou:AI.jewel,
+  cle:AI.key,gcle:AI.bigKey,bottes:AI.boots,arc:AI.bow,fleche:AI.arrow.r,eclat:eclatIcon(),capsule:AI.capsule};
+/* silhouettes blanches (clignotements) */
+/* silhouette teintée mise en cache (charge du canon de L-1 : une par image du héros et par couleur) */
+const TINT=new Map();
+function tint(img,col){let m=TINT.get(img);if(!m)TINT.set(img,m={});return m[col]||(m[col]=FLASH(img,col));}
+const FL_W={hurt:FLASH(HART.hurt,'#ffffff'),bomb:AI.bomb.map(c=>FLASH(c,'#fff6d0')),orb:ART.orb.map(c=>FLASH(c,'#ffffff'))};
+/* passage secret dans un mur vu de dessus : dessus de mur + fine fissure (le sprite du module est un mur de face) */
+/* point de sauvegarde : sceau rond (src/sprites.js, ART.save) ; allumé = point de reprise actuel (cpI), éteint = l'autre */
+const SAVE_TILE=ART.save.on;
+let staticCp=-1;   /* point de reprise dessiné dans le pré-rendu : on le refait quand cpI change */
+const SECRET_TOP=mk(T,T,c=>{
+  c.drawImage(ART.wall.top[1],0,0);
+  for(const [x,y] of [[15,6],[16,7],[16,8],[15,9],[14,10],[15,11],[16,12],[17,13],[17,14],[16,15],[16,16],[15,17],[14,18],[15,19],[16,20],[17,21],[17,22],[16,23]]){
+    c.fillStyle='#2a2d33';c.fillRect(x,y,1,1);c.fillStyle='#b4b9c2';c.fillRect(x+1,y,1,1);}
+});
+/* textures douces des effets (ombres, lumières) */
+function grad(w,stops){return mk(w,w,c=>{const g=c.createRadialGradient(w/2,w/2,0,w/2,w/2,w/2);stops.forEach(s=>g.addColorStop(s[0],s[1]));c.fillStyle=g;c.fillRect(0,0,w,w);});}
+function lin(w,h,x1,y1,a){return mk(w,h,c=>{const g=c.createLinearGradient(0,0,x1,y1);g.addColorStop(0,'rgba(10,6,16,'+a+')');g.addColorStop(1,'rgba(10,6,16,0)');c.fillStyle=g;c.fillRect(0,0,w,h);});}
+const SHADOW=grad(64,[[0,'rgba(8,4,14,.55)'],[.55,'rgba(8,4,14,.3)'],[1,'rgba(8,4,14,0)']]);
+const GLOW={
+  h:grad(64,[[0,'rgba(255,236,200,1)'],[.5,'rgba(255,214,160,.45)'],[1,'rgba(255,200,140,0)']]),
+  p:grad(64,[[0,'rgba(255,150,210,1)'],[1,'rgba(255,120,200,0)']]),
+  g:grad(64,[[0,'rgba(255,225,120,1)'],[1,'rgba(255,200,80,0)']]),
+  r:grad(64,[[0,'rgba(255,80,40,1)'],[1,'rgba(255,60,20,0)']]),
+  o:grad(64,[[0,'rgba(255,170,60,1)'],[1,'rgba(255,140,40,0)']]),
+  b:grad(64,[[0,'rgba(90,170,255,1)'],[1,'rgba(70,120,255,0)']]),
+  c:grad(64,[[0,'rgba(160,240,255,1)'],[1,'rgba(120,220,255,0)']]),
+  v:grad(64,[[0,'rgba(200,150,255,1)'],[1,'rgba(160,100,255,0)']]),
+  m:grad(64,[[0,'rgba(120,255,150,1)'],[1,'rgba(80,230,110,0)']])
+};
+/* ombre douce sous les murs (pré-rendu de la carte, seulement avec les effets) */
+const AO={t:lin(32,14,0,14,.5),l:lin(10,32,10,0,.3),r:mk(10,32,c=>{c.translate(10,0);c.scale(-1,1);c.drawImage(lin(10,32,10,0,.3),0,0);})};
+/* ombre d'ambiance par étage (obscurité violette, trouée par les lumières) : -1 plus sombre */
+const AMB={d:'rgba(14,8,30,.56)',o:'rgba(20,10,30,.2)',y:'rgba(24,12,28,.14)',l:'rgba(24,12,28,.1)',w:'rgba(18,14,34,.2)',m:'rgba(14,8,26,.46)'};
+/* ligne du bas (pieds) d'un sprite : pour poser les reflets */
+function footRow(cv){const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;for(let y=cv.height-1;y>=0;y--)for(let x=0;x<cv.width;x++)if(d[(y*cv.width+x)*4+3]>128)return y+1;return cv.height;}
+const FOOT={hero:footRow(HART.stand.d),king:footRow(ART.king[0]),queen:footRow(ART.queen[0]),z:footRow(ART.roiScorpion.idle[0])};
+
+/* ---------- état du jeu ---------- */
+/* nom de l'étage à l'arrivée (HISTOIRE.md, colonne (a)) et étiquette courte du HUD */
+const FLOORNAME=Object.assign({'-1':'Étage -1 : la cave.','RC':'Rez-de-chaussée : le hall.','1':'Étage 1 : le nid de la reine.','2':'Étage 2 : le trône du roi.'},DECO.names);
+const FLOORTAG={'-1':'-1','RC':'RC','1':'1','2':'2'};
+let bRaised=false,bProg=0,shake=0;
+const ST=LV.depart;   /* point de départ (ligne depart de objets.txt) */
+/* cœurs de départ (demi-cœurs) : ceux du palais s'il en fixe (palais 2 : 10 cœurs), sinon ceux du héros */
+const HP0=DECO.coeursDepart?Math.min(HERO.maxHp,DECO.coeursDepart*2):HERO.hp;
+const player={x:(ST.x+.5)*T,y:(ST.y+.5)*T,hw:8,hh:8,dir:'r',hp:HP0,max:HP0,inv:0,atk:0,cd:0,hit:new Set(),step:0,mv:false,kx:0,ky:0,kb:0};
+/* points de sauvegarde (étape 7, Diego 20/12/2026) : le départ, toujours, puis les lignes « sauvegarde » de objets.txt.
+   cpI = le dernier touché : on y reprend après une mort et en choisissant CONTINUER (les escaliers ne le sont plus). */
+const SAVES=[{f:ST.f,x:ST.x,y:ST.y}].concat((LV.saves||[]).filter(s=>FL[s.f]));
+const SAVEKEY=SAVES.map(s=>s.f+','+s.x+','+s.y);
+let cpI=0;
+player.onSave=SAVEKEY[0];   /* case de sauvegarde où le héros se tient (pas de nouveau « sauvegardé » tant qu'il y reste) */
+let mode='title',attackReq=false,useReq=false,tAnim=0,playTime=0;
+/* essais (palais avec DECO.essais : le palais 2) : affichés sous les cœurs, sauvegardés ; 0 = pas d'essais (palais 1) */
+const ESSAIS=DECO.essais||0;
+let essais=ESSAIS;
+/* fireLock : le bouton d'attaque était tenu quand le jeu a quitté le mode play (menu, pause, carte, mort) ; tant
+   qu'il n'est pas relâché, il ne compte pas comme tenu (pas de charge du canon). Posé par frame(), levé par update(). */
+let fireLock=true;
+const parts=[];
+/* le héros part sans flèches ; l'arc en donne ARC_ARROWS (Diego, 19/12/2026) */
+const ARC_ARROWS=10;
+const inv=Object.assign({coin:0,bomb:0,arrow:0,key:0,bigkey:false,bijou:0,piece:0,boots:false,arc:false,capsule:false},HERO.inv);
+let magic=16,sel=0,itemCd=0,found=null,lastMagicW=-1;
+const MAGIC=16;
+/* la barre de magie se remplit seule jusqu'à la moitié seulement ; les potions la remplissent au-delà (Diego, choix C) */
+const MAGIC_AUTO=MAGIC/2;
+/* objets du bouton objet et du menu de la pause, dans l'ordre du menu. Pour un nouvel objet (boomerang, marteau,
+   livre, bouteille, grappin du dessin du héros : où les trouver n'est pas encore décidé), il suffit d'une ligne ici
+   (nom, icône IC, possédé ?, compteur) et de son effet dans useItem(). */
+const ITEMS={
+  bomb:{nom:'Bombe',ic:'bomb',has:()=>true,n:()=>inv.bomb},
+  arc:{nom:'Arc',ic:'arc',has:()=>inv.arc,n:()=>inv.arrow},
+  eclat:{nom:'Éclat',ic:'eclat',has:()=>true,n:()=>'MAG'}
+};
+const ITEM_ORDER=['bomb','arc','eclat'];
+function itemList(){return ITEM_ORDER.filter(k=>HERO.objets.includes(k)&&ITEMS[k].has());}
+
+function wallTileAt(tx,ty){
+  if(tx<0||ty<0||tx>=W||ty>=H)return true;
+  const ch=grid[ty][tx];
+  if(ch==='#'||ch===' '||ch==='Z'||ch==='r'||ch==='n'||ch==='s'||ch==='j')return true;   /* j : porte jaune fermée (ouverte : J) */
+  if(ch==='b'&&bRaised&&bProg>0.6)return true;
+  if(ch==='b'&&!bRaised&&bProg>0.6)return true;
+  return false;
+}
+/* ---------- carte : salles visitées ----------
+   Une salle = les cases de sol reliées sans porte, escalier ni échelle (FL[f].room, les mêmes que pour les blocs verts).
+   Visitée = le héros y est passé. Les cases hors salle (portes, escaliers, entrée) où il a marché comptent aussi.
+   mapVer change à chaque découverte ou changement visible (porte, coffre, mur cassé) : la mini-carte se refait alors. */
+let mapVer=0;
+function markSeen(f,tx,ty){
+  const s=FL[f],k=ty*W+tx,r=s.room[k];
+  if(r>=0){if(!s.seenR.has(r)){s.seenR.add(r);mapVer++;}}
+  else if(!s.seenC.has(k)){s.seenC.add(k);mapVer++;}
+}
+function floorSeen(f){return FL[f].seenR.size>0||FL[f].seenC.size>0;}
+/* ce qui arrête les tirs, les lasers et la vue des tourelles : murs et blocs verts */
+function stopTile(tx,ty){return wallTileAt(tx,ty)||FL[cur].gset.has(ty*W+tx);}
+function hidAt(x,y){return FL[cur].hidden.has(Math.floor(y/T)*W+Math.floor(x/T));}
+function solidTile(tx,ty){
+  if(wallTileAt(tx,ty))return true;
+  return occ.has(ty*W+tx);
+}
+function insideSet(e){
+  const s=new Set();
+  const x0=Math.floor((e.x-e.hw)/T),x1=Math.floor((e.x+e.hw-.001)/T),y0=Math.floor((e.y-e.hh)/T),y1=Math.floor((e.y+e.hh-.001)/T);
+  for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++)if(solidTile(tx,ty))s.add(ty*W+tx);
+  return s;
+}
+function boxHits(x,y,hw,hh,ign){
+  const x0=Math.floor((x-hw)/T),x1=Math.floor((x+hw-.001)/T),y0=Math.floor((y-hh)/T),y1=Math.floor((y+hh-.001)/T);
+  for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+    if(solidTile(tx,ty)&&!(ign&&ign.has(ty*W+tx)))return true;
+  }
+  return false;
+}
+function moveEnt(e,dx,dy){
+  const ign=insideSet(e);
+  if(dx&&!boxHits(e.x+dx,e.y,e.hw,e.hh,ign))e.x+=dx;
+  if(dy&&!boxHits(e.x,e.y+dy,e.hw,e.hh,ign))e.y+=dy;
+}
+function lineClear(x0,y0,x1,y1){
+  const d=Math.hypot(x1-x0,y1-y0),n=Math.max(1,Math.ceil(d/6));
+  for(let i=1;i<n;i++){
+    const x=x0+(x1-x0)*i/n,y=y0+(y1-y0)*i/n;
+    if(stopTile(Math.floor(x/T),Math.floor(y/T)))return false;
+  }
+  return true;
+}
+
+/* ---------- mise en place du niveau ---------- */
+/* fourmis (GAME_DESIGN.md, section 3) : hp = coups d'épée de Diego (2/3/5) ; toutes enlèvent 1 cœur.
+   1 cœur du HUD = 2 points de vie (player.hp compte des demi-cœurs), d'où HEART=2.
+   Jeune : vive, voit de loin, recule peu. Ado : moyenne. Adulte : lente, plus lourde (recule moins). */
+const HEART=2;
+const ANTK={
+  fourmi2:{hp:2,sp:68,hw:8,pal:'g',sight:6.5,kb:190},
+  fourmi3:{hp:3,sp:54,hw:9,pal:'r',sight:5.5,kb:160},
+  fourmi5:{hp:5,sp:42,hw:10,pal:'o',sight:5,kb:110},
+  /* palais 2 (GAME_DESIGN.md §10, Diego : 3 PV chacun, 1 cœur) : art = sprites ART[art] (au lieu de ART.ant).
+     Vert : marche vers le héros et pince au contact. Rose (crache) : garde ses distances (SPIT.near à SPIT.far cases)
+     et crache une goutte de poison vers le héros toutes les SPIT.cd secondes. Butin : comme les fourmis. */
+  'scorpion-vert':{hp:3,sp:58,hw:9,pal:'sv',sight:6,kb:170,art:'scorpionVert'},
+  'scorpion-rose':{hp:3,sp:50,hw:9,pal:'sr',sight:7,kb:170,art:'scorpionRose',crache:true}
+};
+/* crachat du scorpion rose : distance gardée (cases), cadence (s), vitesse et durée de la goutte de poison */
+const SPIT={near:3,far:5,cd:2,vit:130,vie:2.6};
+function newAnt(k,x,y,c){const a=ANTK[k];return {k,x,y,hw:a.hw,hh:a.hw,hp:a.hp,max:a.hp,sp:a.sp,sight:a.sight,kbs:a.kb,dmg:HEART,g:a.pal==='g',pal:a.pal,art:a.art||null,crache:!!a.crache,spitT:1+Math.random(),atkT:0,c:c||null,dir:'d',step:0,t:0,wx:0,wy:0,kb:0,kx:0,ky:0,inv:0,flash:0,chasing:false};}
+/* boss (bloc 2 x 2) : kind = lettre courte (sauvegarde, dessin), nom, PV (Diego : reine 9, roi 10, roi scorpion 50),
+   vitesse ; contact = 1 cœur. ext = état propre au comportement (remis à zéro après une mort du héros). */
+const BOSSK={
+  reine:{kind:'q',name:'Reine fourmi',hp:9,sp:26,ext:()=>({spawnT:1})},
+  roi:{kind:'k',name:'Roi fourmi',hp:10,sp:24,ext:()=>({st:'walk',stT:1.2})},
+  /* roi scorpion (Diego, réponse A) : alterne la queue (3 gouttes de poison en éventail) et les pinces (il fonce en
+     ligne droite vers le héros, après ~0,6 s d'annonce, jusqu'au mur) ; réglages : ZSC */
+  'roi-scorpion':{kind:'z',name:'Roi scorpion',hp:50,sp:30,ext:()=>({st:'walk',stT:1.4,next:'tail',cvx:0,cvy:0})}
+};
+const ZSC={tailWind:.5,fan:.32,dropSp:140,chargeWind:.6,chargeSp:230,chargeMax:1.6,rest:.6};
+function newBoss(k,f,tx,ty,c){const B=BOSSK[k],x=(tx+1)*T,y=(ty+1)*T;
+  return Object.assign({kind:B.kind,type:k,f,name:B.name,c,x,y,hw:26,hh:26,hp:B.hp,max:B.hp,sp:B.sp,dir:'l',step:0,awake:false,talkT:0,flash:0,kb:0,kx:0,ky:0,dead:false,dmg:HEART,sx:x,sy:y,tx0:tx,ty0:ty},B.ext());}
+const allBosses=[];
+function setup(){
+  for(const f in FL){
+    useFloor(f);
+    for(const o of LV.objs){
+      if(o.f!==f)continue;
+      const k=o.k,tx=o.x,ty=o.y,c=o.c,x=(tx+.5)*T,y=(ty+.5)*T;
+      if(ANTK[k]){const a=newAnt(k,x,y,c);a.o=tx+','+ty;ants.push(a);}   /* a.o : case de départ (sauvegarde des fourmis vaincues) */
+      else if(k==='tourelle'){turrets.push({x,y,tx,ty,cd:1,see:0,ox:0,oy:0,charge:false});occ.add(ty*W+tx);}
+      else if(k==='orbe'){orbs.push({x,y,tx,ty,cd:0,flash:0});occ.add(ty*W+tx);}
+      else if(k==='pot'){pots.push({x,y,tx,ty,alive:true,c});occ.add(ty*W+tx);}
+      else if(k==='coffre'){chests.push({x,y,tx,ty,what:c,open:false});occ.add(ty*W+tx);}
+      else if(k==='bloc'){blocks.push({x,y,tx,ty,ox:tx,oy:ty,room:FL[f].room[ty*W+tx],mv:null});occ.add(ty*W+tx);FL[f].gset.add(ty*W+tx);}
+      else if(k==='potion')potions.push({x,y,tx,ty});
+      /* boss : reine, roi, roi scorpion (table BOSSK) */
+      else if(BOSSK[k])bosses.push(newBoss(k,f,tx,ty,c));
+      /* objet posé au sol (palais 2) : ramassé en marchant dessus, comme un objet lâché ; sol = case d'origine */
+      else if(k==='sol'){const d=pickHasard(c);if(d&&d!=='rien')drops.push({x,y,t:0,k:d,keep:true,sol:true});}
+    }
+    allBosses.push(...bosses);
+  }
+  useFloor(ST.f);
+  if(LV.auto)setupAuto();
+  markSeen(ST.f,ST.x,ST.y);
+  updJaunes(true);
+}
+/* portes jaunes (palais 2) : fermées ('j', solides) tant que tous les ennemis d'une de leurs listes (LV.jaunes[].salles,
+   cases de départ ; Diego : tous les scorpions du sous-sol) ne sont pas vaincus ; ouvertes : 'J' (on passe).
+   Vaincu = fourmi ou scorpion dans FL[f].deadA (sauvegardé), ou boss mort. silent : au chargement, sans message. */
+function enemyDead(f,x,y){
+  if(FL[f].deadA.has(x+','+y))return true;
+  const b=allBosses.find(b=>b.f===f&&b.tx0===x&&b.ty0===y);return !!(b&&b.dead);
+}
+function updJaunes(silent){
+  let n=0;
+  for(const j of LV.jaunes||[]){
+    const g=FL[j.f]&&FL[j.f].grid;if(!g||g[j.y][j.x]!=='j')continue;
+    if(!j.salles.some(l=>l.length&&l.every(e=>enemyDead(j.f,e.x,e.y))))continue;
+    g[j.y][j.x]='J';n++;if(j.f===cur)staticDirty=true;mapVer++;
+    if(!silent&&j.f===cur)burst((j.x+.5)*T,(j.y+.5)*T,'#f2c82a',8,60);
+  }
+  if(n&&!silent){toast('Une porte jaune s\'ouvre !',2.5);snd('door');}
+}
+/* niveau v1 converti (auto) : fourmis et coffres ajoutés au hasard, comme avant */
+function setupAuto(){
+  const S0=[ST.x,ST.y];
+  /* fourmis en plus, dans les salles atteignables */
+  const seen=new Set(),q=[[S0[0],S0[1]]];seen.add(S0[1]*W+S0[0]);
+  while(q.length){const [x,y]=q.pop();for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k=ny*W+nx;if(seen.has(k))continue;const ch=grid[ny][nx];if(ch==='#'||ch===' '||ch==='Z')continue;seen.add(k);q.push([nx,ny]);}}
+  const rnd=rng(11),cand=[];
+  for(const k of seen){const x=k%W,y=Math.floor(k/W);const ch=grid[y][x];if(ch!=='.')continue;if(Math.hypot(x-S0[0],y-S0[1])<9)continue;if(occ.has(k))continue;cand.push([x,y]);}
+  const bossFar=b=>Math.hypot(b[0]-30,b[1]-24)<5||Math.hypot(b[0]-30,b[1]-30)<5;
+  let added=0,guard=0;
+  while(added<9&&guard++<400&&cand.length){
+    const c=cand[Math.floor(rnd()*cand.length)];
+    if(bossFar(c))continue;
+    if(ants.some(a=>Math.hypot(a.x/T-c[0],a.y/T-c[1])<4))continue;
+    ants.push(newAnt('fourmi5',(c[0]+.5)*T,(c[1]+.5)*T));
+    added++;
+  }
+  /* coffres bleus */
+  const openAround=(x,y)=>{let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ch=(grid[y+dy]||[])[x+dx];if(ch&&ch!=='#'&&ch!==' '&&ch!=='Z'&&ch!=='b')n++;}return n;};
+  const cc=[];
+  for(const k of seen){
+    const x=k%W,y=Math.floor(k/W),ch=grid[y][x];
+    if(ch!=='.')continue;
+    if(occ.has(k)||openAround(x,y)<9||bossFar([x,y]))continue;
+    if(ants.some(a=>Math.abs(a.x/T-.5-x)<1.5&&Math.abs(a.y/T-.5-y)<1.5))continue;   /* pas sur une fourmi */
+    if(Math.hypot(x-S0[0],y-S0[1])<6)continue;
+    cc.push([x,y]);
+  }
+  const what=['arc','petite-cle','morceau-coeur','bottes','morceau-coeur','petite-cle'];
+  let placed=0,g2=0;
+  while(placed<what.length&&g2++<1200&&cc.length){
+    const c=cc[Math.floor(rnd()*cc.length)];
+    const dist=Math.hypot(c[0]-S0[0],c[1]-S0[1]);
+    if(placed===0&&(dist<9||dist>24))continue;
+    if(chests.some(h=>Math.hypot(h.tx-c[0],h.ty-c[1])<9))continue;
+    chests.push({x:(c[0]+.5)*T,y:(c[1]+.5)*T,tx:c[0],ty:c[1],what:what[placed],open:false});
+    occ.add(c[1]*W+c[0]);placed++;
+  }
+}
+
+/* ---------- effets ---------- */
+function burst(x,y,col,n,sp){
+  for(let i=0;i<n;i++){const a=Math.random()*6.283,s=(sp||60)*(.4+Math.random());parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-20,life:.5+Math.random()*.3,col,s:2+Math.floor(Math.random()*3)});}
+}
+let toastT=0;
+function toast(msg,sec){const t=$('toast');t.innerHTML=pxT(msg);t.classList.add('on');toastT=sec||2;}
+/* contenus (format v2) : ce que donnent coffres, pots, fourmis, boss et potions */
+const ICON={piece:'coin',coeur:'heart','coeur-entier':'hc','morceau-coeur':'piece',bombe:'bomb',magie:'magie',bijou:'bijou','petite-cle':'cle','grande-cle':'gcle',bottes:'bottes',arc:'arc','capsule-docteur-l':'capsule'};
+function iconOf(c){return c.startsWith('fleche:')?'fleche':(ICON[c]||'coin');}
+/* « hasard » (objets.txt) : un objet tiré au sort à l'ouverture parmi les butins ordinaires */
+const HASARD=['piece','coeur','bombe','fleche:5','magie'];
+function pickHasard(c){return c==='hasard'?HASARD[Math.floor(Math.random()*HASARD.length)]:c;}
+function give(c){
+  let msg='';
+  if(c==='piece')inv.coin=Math.min(999,inv.coin+1);
+  else if(c==='coeur'){player.hp=Math.min(player.max,player.hp+2);updateHearts();}
+  else if(c==='coeur-entier'){player.max=Math.min(HERO.maxHp,player.max+2);player.hp=player.max;updateHearts();msg='Cœur entier ! Ta vie augmente.';}
+  else if(c==='morceau-coeur'){inv.piece++;msg='Morceau de cœur ! ('+inv.piece+'/4)';if(inv.piece>=4){inv.piece=0;player.max=Math.min(HERO.maxHp,player.max+2);player.hp=player.max;updateHearts();msg='Cœur complet ! Ta vie augmente.';}}
+  else if(c==='bombe')inv.bomb=Math.min(20,inv.bomb+1);
+  else if(c.startsWith('fleche:')){const n=parseInt(c.slice(7),10)||0;inv.arrow=Math.min(99,inv.arrow+n);msg=n+' flèches !';}
+  else if(c==='magie'){magic=MAGIC;msg='Potion de magie : la barre verte est pleine.';}
+  else if(c==='bijou'){inv.bijou++;msg=DECO.bijou||'Le premier bijou ! L\'épée se met à briller.';}
+  else if(c==='petite-cle'){inv.key++;msg='Une petite clé ! Elle ouvre une porte rouge.';}
+  else if(c==='grande-cle'){inv.bigkey=true;msg='La grande clé ! Elle ouvre les portes au pavé noir.';}
+  else if(c==='arc'){
+    /* un héros sans arc (L-1) ne le prend pas : rien n'entre dans l'inventaire ni dans la sauvegarde */
+    if(HERO.objets.includes('arc')){inv.arc=true;inv.arrow=Math.min(99,inv.arrow+ARC_ARROWS);msg='Tu trouves l\'arc et '+ARC_ARROWS+' flèches ! Change d\'objet pour le choisir.';}
+    else msg='Un arc ! '+HERO.nom+' n\'en a pas besoin : son canon tire déjà.';}
+  else if(c==='capsule-docteur-l'){inv.capsule=true;msg=HERO.arme==='canon'?'Capsule du Docteur L ! Ton tir chargé part maintenant en 3 boules.':'Capsule du Docteur L ! Elle n\'aide que les robots du Docteur L.';}
+  else if(c==='bottes'){inv.boots=true;msg='Bottes de vitesse : tu cours plus vite !';}
+  updateInv();saveSoon();
+  return msg;
+}
+/* contenu fixe (objets.txt) : il reste au sol ; butin au hasard : il disparaît au bout de 14 s */
+function dropContent(x,y,c){c=pickHasard(c);if(c&&c!=='rien')drops.push({x,y,t:0,k:c,keep:true});}
+function dropHeart(x,y,p){if(Math.random()<p)drops.push({x,y,t:0,k:'coeur'});}
+function dropLoot(x,y,p){
+  if(Math.random()>=p)return;
+  const r=Math.random();
+  drops.push({x,y,t:0,k:r<.42?'piece':(r<.72?'coeur':(r<.9?'bombe':'fleche:3'))});
+}
+function hitAnt(a,n,fx,fy){
+  a.hp-=n;a.flash=.2;
+  const d=Math.hypot(a.x-fx,a.y-fy)||1;const ks=a.kbs||170;a.kx=(a.x-fx)/d*ks;a.ky=(a.y-fy)/d*ks;a.kb=.14;
+  snd(a.hp>0?'hit':'kill');
+  if(a.hp<=0){if(a.o)FL[cur].deadA.add(a.o);saveSoon();burst(a.x,a.y,ANT[a.pal||(a.g?'g':'o')].a,10,90);if(a.c)dropContent(a.x,a.y,a.c);else dropLoot(a.x,a.y,.4);if(LV.jaunes)updJaunes(false);}
+}
+/* paroles des boss : réveil, défaite */
+const BOSSTALK={q:['Qui ose entrer ? Mes bébés, attaquez !','Ouille ! Bon, d\'accord, prends ma clé…'],
+  k:['Personne ne touche à mon bijou ! Fffouuu !','Mon beau bijou… Bon, il était à toi.'],
+  z:['Tsss ! Qui ose descendre dans mon terrier ?','Mes pinces… Bon, prends-le, ton bijou.']};
+function hitBoss(b,n,fx,fy){
+  b.hp-=n;b.flash=.25;b.awake=true;
+  const d=Math.hypot(b.x-fx,b.y-fy)||1;b.kx=(b.x-fx)/d*70;b.ky=(b.y-fy)/d*70;b.kb=.1;
+  snd('bossHit');burst(b.x,b.y,'#f2c230',6,80);
+  if(b.hp<=0){
+    b.dead=true;saveSoon();burst(b.x,b.y,ANT[b.kind]?ANT[b.kind].a:'#b02828',36,150);shake=.5;snd('bossDown');
+    say(b,BOSSTALK[b.kind][1]);
+    /* fin du palais (objets.txt « fin roi bijou -> entree ») : ce boss lâche aussi le bijou */
+    const fin=LV.fin&&LV.fin.boss===b.type?LV.fin.objet:null;
+    const off=fin?14:0;
+    if(b.c)dropContent(b.x-off,b.y,b.c);else dropHeart(b.x-off,b.y,1);
+    if(fin)dropContent(b.x+off,b.y,fin);
+  }
+}
+function breakPot(po){po.alive=false;saveSoon();occ.delete(po.ty*W+po.tx);burst(po.x,po.y,'#b0683a',10,90);if(po.c)dropContent(po.x,po.y,po.c);else dropLoot(po.x,po.y,.55);sfx(300,.12,'triangle',.05,-150);}
+function openChest(ch){
+  if(ch.open)return;ch.open=true;saveSoon();snd('chest');
+  mapVer++;
+  if(!ch.what||ch.what==='rien'){toast('Le coffre est vide.',2);return;}
+  ch.what=pickHasard(ch.what);
+  const msg=give(ch.what);
+  found={k:iconOf(ch.what),t:1.6,t0:1.6};
+  toast(msg||'Tu trouves quelque chose !',3);
+}
+function explode(x,y){
+  booms.push({x,y,t:.3});shake=.35;snd('boom');burst(x,y,'#ffb43a',22,140);
+  const r=46;
+  for(const a of ants)if(a.hp>0&&Math.hypot(a.x-x,a.y-y)<r+a.hw)hitAnt(a,2,x,y);
+  for(const b of bosses)if(!b.dead&&Math.hypot(b.x-x,b.y-y)<r+b.hw)hitBoss(b,3,x,y);
+  for(const po of pots)if(po.alive&&Math.hypot(po.x-x,po.y-y)<r)breakPot(po);
+  for(const o of orbs)if(o.cd<=0&&Math.hypot(o.x-x,o.y-y)<r){o.cd=.6;toggleMode();}
+  /* la bombe ne blesse pas le héros (décision de Diego) */
+  /* passage secret : un mur 's' dans le rayon de l'explosion se casse */
+  let opened=false;
+  for(const sc of LV.secrets||[]){
+    if(sc.f!==cur||grid[sc.y][sc.x]!=='s')continue;
+    const nx=clamp(x,sc.x*T,(sc.x+1)*T),ny=clamp(y,sc.y*T,(sc.y+1)*T);
+    if(Math.hypot(x-nx,y-ny)<r){openSecret(sc.x,sc.y);opened=true;}
+  }
+  if(opened){toast('BOUM ! Un passage secret !',2.5);snd('secret');}
+}
+/* le mur devient du sol ; la cachette derrière (cases cachées reliées) apparaît */
+/* le mur devient du sol et la cachette derrière (cases cachées reliées) apparaît, sur l'étage f (aussi au chargement) */
+function revealSecret(f,tx,ty){
+  const st=FL[f];st.grid[ty][tx]='.';if(f===cur)staticDirty=true;
+  const hid=st.hidden,q=[[tx,ty]];
+  while(q.length){const [a,b]=q.pop();for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const k=(b+dy)*W+a+dx;if(hid.has(k)){hid.delete(k);q.push([a+dx,b+dy]);}}}
+}
+function openSecret(tx,ty){
+  revealSecret(cur,tx,ty);shake=.5;saveSoon();
+  const cx=(tx+.5)*T,cy=(ty+.5)*T;
+  burst(cx,cy,'#80858f',14,120);burst(cx,cy,'#5d626b',10,90);burst(cx,cy,'#a6abb5',6,60);
+  rubble.push({x:cx,y:cy,t:.6});
+}
+const rubble=[];
+function useItem(){
+  const p=player,l=itemList(),it=l[sel%l.length];
+  if(itemCd>0||p.atk>0||mode!=='play')return;
+  const fv={d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]}[p.dir];
+  if(it==='bomb'){
+    if(inv.bomb<=0||bombs.length>=3){snd('nope');return;}
+    inv.bomb--;let bx=p.x+fv[0]*14,by=p.y+fv[1]*14;
+    if(solidTile(Math.floor(bx/T),Math.floor(by/T))){bx=p.x;by=p.y;}
+    bombs.push({x:bx,y:by,t:1.4});itemCd=.3;snd('fuse');
+  }else if(it==='arc'){
+    if(inv.arrow<=0){snd('nope');toast('Plus de flèches !',1.2);return;}
+    inv.arrow--;shots.push({x:p.x+fv[0]*10,y:p.y+fv[1]*10-2,vx:fv[0]*280,vy:fv[1]*280,k:'arrow',life:1.2,dmg:1});itemCd=.35;snd('arrow');
+  }else{
+    if(magic<4){snd('nope');toast('Plus assez de magie !',1.2);return;}
+    magic-=4;shots.push({x:p.x+fv[0]*10,y:p.y+fv[1]*10-2,vx:fv[0]*300,vy:fv[1]*300,k:'beam',life:1,dmg:2});itemCd=.45;snd('beam');
+  }
+  updateInv();
+}
+function cycleItem(){sel=(sel+1)%itemList().length;updateSlot();snd('tick');if(mode==='pause')refreshItems();}
+function hurt(n,fx,fy,pierce){
+  if(player.inv>0||mode!=='play')return;
+  if(HERO.bouclier&&!pierce&&player.atk<=0){   /* bouclier frontal : seulement si le héros en a un */
+    const fdx=fx-player.x,fdy=fy-player.y,fd=Math.hypot(fdx,fdy)||1;
+    const fv={d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]}[player.dir];
+    if((fdx/fd*fv[0]+fdy/fd*fv[1])>.6){player.inv=.35;player.blkT=.3;snd('parry');burst(player.x+fv[0]*12,player.y+fv[1]*12,'#9fdcff',5,50);return;}
+  }
+  player.hp-=n;player.inv=1.1;player.hurtT=.35;shake=.18;snd('hurt');
+  const d=Math.hypot(player.x-fx,player.y-fy)||1;
+  player.kx=(player.x-fx)/d*150;player.ky=(player.y-fy)/d*150;player.kb=.12;
+  updateHearts();
+  if(player.hp<=0){player.hp=0;updateHearts();die();}
+}
+function toggleMode(){
+  bRaised=!bRaised;shake=.35;sfx(90,.4,'sawtooth',.08,60);
+  toast(bRaised?'Les blocs bleus sortent du sol !':'Les blocs bleus rentrent dans le sol.',2);
+  updateMode();
+}
+
+/* ---------- blocs verts à pousser ---------- */
+/* le héros marche contre un bloc PUSHT secondes : le bloc glisse d'une case s'il y a du sol libre derrière
+   (même salle, pas d'entité, pas de porte, d'escalier ni de bloc bleu). Les blocs reviennent à leur place
+   quand on quitte la salle ou l'étage, ou tout de suite si le héros est enfermé sans issue. */
+const PUSHT=.3,SLIDE=.22;
+function tryPush(g,fv){
+  const s=FL[cur],nx=g.tx+fv[0],ny=g.ty+fv[1];
+  if(nx<0||ny<0||nx>=W||ny>=H)return false;
+  const k=ny*W+nx;
+  if(s.room[k]!==g.room||!'.t'.includes(grid[ny][nx])||occ.has(k))return false;
+  if(SAVEKEY.includes(cur+','+nx+','+ny))return false;   /* un bloc vert ne recouvre jamais un point de sauvegarde */
+  const cx=(nx+.5)*T,cy=(ny+.5)*T;
+  if(ants.some(a=>a.hp>0&&overlap(cx,cy,16,16,a.x,a.y,a.hw,a.hh)))return false;
+  if(bosses.some(b=>!b.dead&&overlap(cx,cy,16,16,b.x,b.y,b.hw,b.hh)))return false;
+  if(bombs.some(b=>overlap(cx,cy,16,16,b.x,b.y,6,6)))return false;
+  if(overlap(cx,cy,16,16,player.x,player.y,player.hw,player.hh))return false;
+  g.mv={fx:g.x,fy:g.y,t:0,old:g.ty*W+g.tx};
+  g.tx=nx;g.ty=ny;occ.add(k);s.gset.add(k);
+  snd('push');
+  return true;
+}
+function updBlocks(dt){
+  for(const g of blocks){
+    if(!g.mv)continue;
+    g.mv.t=Math.min(1,g.mv.t+dt/SLIDE);
+    const tx=(g.tx+.5)*T,ty=(g.ty+.5)*T;
+    g.x=g.mv.fx+(tx-g.mv.fx)*g.mv.t;g.y=g.mv.fy+(ty-g.mv.fy)*g.mv.t;
+    if(g.mv.t>=1){occ.delete(g.mv.old);FL[cur].gset.delete(g.mv.old);g.x=tx;g.y=ty;g.mv=null;checkStuck(g.room);}
+  }
+  stepSearch();
+  if(blocks.some(g=>g.home))sendHome(cur);
+}
+/* remet les blocs d'une salle (rid) ou de tout l'étage (rid=null) à leur place d'origine. Un bloc dont la place
+   est occupée (héros, fourmi, boss, autre bloc pas encore parti) attend qu'elle se libère (sendHome à chaque image).
+   fx : petit effet visible. Renvoie le nombre de blocs à remettre. */
+function resetRoom(f,rid,fx){
+  const s=FL[f];let n=0;
+  for(const g of s.blocks)if((rid==null||g.room===rid)&&(g.mv||g.home||g.tx!==g.ox||g.ty!==g.oy)){g.home=true;g.homeFx=!!fx;n++;}
+  if(n){sendHome(f);if(fx)sfx(300,.3,'triangle',.05,-200);}
+  return n;
+}
+function sendHome(f){
+  const s=FL[f];let moved=true;
+  /* blocs interchangeables : si les cases occupées par les blocs d'une salle sont exactement leurs places
+     d'origine (dans un autre ordre), la salle est déjà en place */
+  const rooms=new Set(s.blocks.filter(g=>g.home).map(g=>g.room));
+  for(const rid of rooms){
+    const list=s.blocks.filter(g=>g.room===rid);
+    if(list.some(g=>g.mv))continue;
+    const org=new Set(list.map(g=>g.oy*W+g.ox));
+    if(list.every(g=>org.has(g.ty*W+g.tx))){for(const g of list){g.ox=g.tx;g.oy=g.ty;g.home=false;}}
+  }
+  while(moved){
+    moved=false;
+    for(const g of s.blocks){
+      if(!g.home)continue;
+      if(g.mv){s.occ.delete(g.mv.old);s.gset.delete(g.mv.old);g.x=(g.tx+.5)*T;g.y=(g.ty+.5)*T;g.mv=null;}
+      const k=g.oy*W+g.ox,here=g.ty*W+g.tx;
+      if(k===here){g.home=false;continue;}
+      if(s.occ.has(k))continue;   /* un autre bloc (ou objet) y est encore */
+      const cx=(g.ox+.5)*T,cy=(g.oy+.5)*T;
+      if(f===cur&&overlap(cx,cy,16,16,player.x,player.y,player.hw,player.hh))continue;
+      if(s.ants.some(a=>a.hp>0&&overlap(cx,cy,16,16,a.x,a.y,a.hw,a.hh)))continue;
+      if(s.bosses.some(b=>!b.dead&&overlap(cx,cy,16,16,b.x,b.y,b.hw,b.hh)))continue;
+      if(s.drops.some(d=>overlap(cx,cy,16,16,d.x,d.y,7,7))||s.bombs.some(b=>overlap(cx,cy,16,16,b.x,b.y,6,6)))continue;
+      s.occ.delete(here);s.gset.delete(here);
+      g.tx=g.ox;g.ty=g.oy;g.x=cx;g.y=cy;s.occ.add(k);s.gset.add(k);g.home=false;moved=true;
+      if(g.homeFx&&f===cur)burst(cx,cy,'#93e07a',6,50);
+    }
+  }
+}
+/* reste-t-il un ennemi vivant dans la salle rid de l'étage courant (fourmi, scorpion par sa case ou sa case de
+   départ, boss pas vaincu) ? Sert à la porte violette : pas de salle à vider, pas de porte qui se referme */
+function roomHasEnemies(rid,f){
+  f=f||cur;const s=FL[f],rm=s.room,at=(x,y)=>rm[Math.floor(y/T)*W+Math.floor(x/T)];
+  for(const a of s.ants){if(a.hp<=0)continue;if(at(a.x,a.y)===rid)return true;
+    if(a.o){const q=a.o.split(',');if(rm[(+q[1])*W+(+q[0])]===rid)return true;}}
+  for(const b of allBosses)if(!b.dead&&b.f===f&&(at(b.x,b.y)===rid||at(b.sx,b.sy)===rid))return true;
+  return false;
+}
+/* le héros est enfermé (ou on n'a pas pu le prouver à temps) : par prudence, la salle revient à son état de départ */
+function stuckReset(rid){
+  const p=player;
+  if(FL[cur].room[Math.floor(p.y/T)*W+Math.floor(p.x/T)]!==rid)return;
+  if(resetRoom(cur,rid,true))toast('Les blocs verts reprennent leur place.',2.5);
+}
+/* le héros est-il enfermé dans la salle rid ? Recherche (façon Sokoban, bornée) d'une suite de poussées
+   qui lui fasse atteindre une sortie (porte, escalier, échelle, entrée) qui n'est pas une porte violette refermée. */
+const STUCKMAX=150000,STUCKMS=3,HSIZE=1<<19;
+let search=null;   /* recherche en cours, menée par petits morceaux (STUCKMS ms par image) pour ne pas figer le jeu */
+/* tampons réutilisés d'une recherche à l'autre (évite d'allouer quelques Mo à chaque poussée) */
+const SBUF={};
+function sbuf(name,size){if(!SBUF[name]||SBUF[name].length<size)SBUF[name]=new Int32Array(size);else SBUF[name].fill(0);return SBUF[name];}
+function checkStuck(rid){
+  const s=FL[cur],rm=s.room,p=player;
+  const pi=Math.floor(p.y/T)*W+Math.floor(p.x/T);
+  search=null;
+  if(rm[pi]!==rid)return;
+  const mine=s.blocks.filter(g=>g.room===rid);
+  if(!mine.length||mine.every(g=>g.tx===g.ox&&g.ty===g.oy))return;
+  /* cases de la salle numérotées 0..n-1 ; voisins précalculés */
+  const cells=[],loc=new Map();
+  for(let i=0;i<W*H;i++)if(rm[i]===rid){loc.set(i,cells.length);cells.push(i);}
+  const n=cells.length,nb=new Int32Array(n*4).fill(-1),walk=new Uint8Array(n),tgt=new Uint8Array(n),exit=new Uint8Array(n);
+  const potK=new Set(s.pots.filter(o=>o.alive).map(o=>o.ty*W+o.tx));
+  let anyExit=false;
+  cells.forEach((c,j)=>{
+    const statik=s.occ.has(c)&&!s.gset.has(c);
+    walk[j]=statik&&!potK.has(c)?0:1;
+    tgt[j]=!statik&&'.t'.includes(s.grid[Math.floor(c/W)][c%W])&&!SAVEKEY.includes(cur+','+(c%W)+','+Math.floor(c/W))?1:0;
+    [1,-1,W,-W].forEach((d,k)=>{const m=c+d;if(m<0||m>=W*H)return;if(loc.has(m)){nb[j*4+k]=loc.get(m);return;}
+      const ch=s.grid[Math.floor(m/W)][m%W];if(ch!=='#'&&ch!==' '&&ch!=='Z'&&ch!=='s'){exit[j]=1;anyExit=true;}});
+  });
+  if(!anyExit)return;
+  const bl0=mine.map(g=>loc.get(g.ty*W+g.tx)).filter(v=>v!==undefined).sort((a,b)=>a-b);
+  const k=bl0.length,QMAX=3*STUCKMAX;
+  search={f:cur,rid,n,nb,walk,tgt,exit,k,QMAX,pool:sbuf('pool',(QMAX+1)*(k+1)),qn:0,h:0,ht:sbuf('ht',HSIZE*2),nkeys:0,stamp:new Int32Array(n),gen:0,occ:new Uint8Array(n),list:new Int32Array(n),tmp:new Int32Array(k)};
+  search.pool[0]=loc.get(pi);search.pool.set(bl0,1);search.qn=1;
+}
+function stepSearch(){
+  const S=search;if(!S)return;
+  if(S.f!==cur){search=null;return;}
+  const t0=performance.now(),k=S.k,R=k+1,P=S.pool,tmp=S.tmp;
+  while(S.h<S.qn){
+    if(performance.now()-t0>STUCKMS)return;   /* on reprend à l'image suivante */
+    const o=(S.h++)*R,st=P[o];
+    for(let j=1;j<=k;j++)S.occ[P[o+j]]=1;
+    /* cases atteignables à pied (marquées S.gen) */
+    const g=++S.gen;let len=0,mn=st,found=false;
+    S.stamp[st]=g;S.list[len++]=st;
+    for(let i=0;i<len;i++){const c=S.list[i];if(S.exit[c])found=true;if(c<mn)mn=c;
+      for(let d=0;d<4;d++){const m=S.nb[c*4+d];if(m>=0&&S.stamp[m]!==g&&S.walk[m]&&!S.occ[m]){S.stamp[m]=g;S.list[len++]=m;}}}
+    if(found){search=null;return;}   /* une sortie est atteignable : pas enfermé */
+    /* état déjà vu ? table de hachage (deux empreintes de 32 bits, sans chaînes : pas de ramasse-miettes) */
+    let h1=mn+1|0,h2=(mn*40503+7)|0;
+    for(let j=1;j<=k;j++){const v=P[o+j];h1=Math.imul(h1^v,0x9E3779B1)+j|0;h2=Math.imul(h2+v,0x85EBCA77)^(h2>>>13);}
+    if(h1===0)h1=1;
+    let slot=(h1^(h2>>>7))&(HSIZE-1),fresh=true;
+    while(S.ht[slot*2]!==0){if(S.ht[slot*2]===h1&&S.ht[slot*2+1]===h2){fresh=false;break;}slot=(slot+1)&(HSIZE-1);}
+    if(fresh){
+      S.ht[slot*2]=h1;S.ht[slot*2+1]=h2;S.nkeys++;
+      for(let j=1;j<=k;j++){const b=P[o+j];for(let d=0;d<4;d++){
+        const t=S.nb[b*4+d],from=S.nb[b*4+(d^1)];
+        if(t<0||from<0||S.stamp[from]!==g||S.occ[t]||!S.tgt[t])continue;
+        if(S.qn>=S.QMAX){search=null;stuckReset(S.rid);return;}   /* trop long à prouver : remise en place par prudence */
+        /* nouvel état : le bloc b passe en t (liste triée), le héros est en b */
+        let m=0;for(let i=1;i<=k;i++){const v=P[o+i];if(v!==b)tmp[m++]=v;}
+        let i=m-1;while(i>=0&&tmp[i]>t){tmp[i+1]=tmp[i];i--;}tmp[i+1]=t;
+        const w=S.qn*R;P[w]=b;for(let i2=0;i2<k;i2++)P[w+1+i2]=tmp[i2];S.qn++;
+      }}
+    }
+    for(let j=1;j<=k;j++)S.occ[P[o+j]]=0;
+    if(S.nkeys>STUCKMAX){search=null;stuckReset(S.rid);return;}   /* idem */
+  }
+  search=null;stuckReset(S.rid);   /* aucune issue possible : les blocs reviennent */
+}
+
+/* ---------- mise à jour ---------- */
+/* tirs en vol et fourmis mortes : on nettoie l'étage qu'on quitte (sinon les tirs restent figés et repartent au retour) */
+function tidyFloor(f){const s=FL[f];s.lasers.length=0;s.shots.length=0;for(let i=s.ants.length-1;i>=0;i--)if(s.ants[i].hp<=0)s.ants.splice(i,1);}
+function clearAllShots(){for(const f in FL){FL[f].lasers.length=0;FL[f].shots.length=0;}}
+function hideSay(){sayT=0;$('say').classList.remove('on');}
+function goFloor(d,via){
+  const p=player;
+  tidyFloor(cur);
+  resetRoom(cur,null,false);search=null;p.room=null;p.pushG=null;
+  useFloor(d.f);
+  p.x=(d.x+.5)*T;p.y=(d.y+.5)*T;p.tx=d.x;p.ty=d.y;p.from=null;p.kb=0;
+  p.lock=d.f+','+d.x+','+d.y;p.onS=true;
+  cam.init=false;
+  saveNow();
+  updateFloor();
+  toast(FLOORNAME[d.f],2.5);
+  snd(via==='H'||via==='D'?'ladder':'stairs');
+}
+/* pièges à pics (palais 2) : tous au même rythme, cycle de PIEGE.cycle s : rentrés, à moitié, sortis, à moitié.
+   Sortis : le héros posé dessus perd 1 cœur (le bouclier ne protège pas) ; puis il clignote, à l'abri, comme d'habitude. */
+const PIEGE={cycle:1.5,half0:.75,up:.85,half1:1.4};
+let trapT=0;
+function trapState(){const t=trapT%PIEGE.cycle;return t<PIEGE.half0?0:t<PIEGE.up?1:t<PIEGE.half1?2:1;}
+/* chute dans un trou : FALLT s (le héros rapetisse en tournant), puis il arrive à l'étage du dessous, sans dégâts */
+const FALLT=.5;
+const keys={};let jx=0,jy=0,gx=0,gy=0;   /* jx,jy : joystick tactile ; gx,gy : manette (couche input) */
+function update(dt){
+  playTime+=dt;trapT+=dt;
+  if(saveT>0){saveT-=dt;if(saveT<=0)saveNow();}
+  autoT+=dt;if(autoT>=15){autoT=0;saveNow();}   /* filet : temps de jeu, magie */
+  /* blocs bleus */
+  const target=bRaised?1:0;
+  if(bProg<target)bProg=Math.min(target,bProg+dt*3);else if(bProg>target)bProg=Math.max(target,bProg-dt*3);
+  /* joueur */
+  const p=player;
+  p.inv=Math.max(0,p.inv-dt);p.cd=Math.max(0,p.cd-dt);
+  if(p.fallT>0){   /* en train de tomber dans un trou : rien d'autre ne bouge pour le héros */
+    p.fallT-=dt;p.mv=false;p.chg=-1;
+    if(p.fallT<=0){const d=p.fallTo;p.fallT=0;p.fallTo=null;goFloor(d,'D');p.inv=Math.max(p.inv,1);burst(p.x,p.y,'#a08060',10,70);shake=.25;}
+    return;
+  }
+  let mx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0)+jx+gx;
+  let my=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0)+jy+gy;
+  const mg=Math.hypot(mx,my);if(mg>1){mx/=mg;my/=mg;}
+  p.mv=mg>.12&&p.atk<=0;
+  if(p.kb>0){p.kb-=dt;moveEnt(p,p.kx*dt,p.ky*dt);}
+  else if(p.mv){
+    const sp=inv.boots?HERO.vitBottes:HERO.vit;moveEnt(p,mx*sp*dt,my*sp*dt);
+    if(Math.abs(mx)>Math.abs(my))p.dir=mx>0?'r':'l';else p.dir=my>0?'d':'u';
+    p.step+=dt*9;
+  }
+  if(fireLock&&!input.fireRaw())fireLock=false;   /* bouton relâché depuis la fin du menu : il peut charger */
+  if(attackReq){attackReq=false;ARMES[HERO.arme].press(p);}
+  ARMES[HERO.arme].update(p,dt);
+  itemCd=Math.max(0,itemCd-dt);
+  if(magic<MAGIC_AUTO)magic=Math.min(MAGIC_AUTO,magic+dt*.9);
+  updateMagicBar();
+  if(useReq){useReq=false;useItem();}
+  for(const o of orbs)o.cd=Math.max(0,o.cd-dt);
+  if(found){found.t-=dt;if(found.t<=0)found=null;}
+  /* escalier / portes */
+  const ptx=Math.floor(p.x/T),pty=Math.floor(p.y/T),pch=grid[pty]&&grid[pty][ptx];
+  if(ptx!==p.mx||pty!==p.my||cur!==p.mf){p.mx=ptx;p.my=pty;p.mf=cur;markSeen(cur,ptx,pty);}
+  /* portes à clé : pousser contre avec la bonne clé (rouge : petite clé, usée ; rouge à pavé noir : grande clé) */
+  p.lockMsg=Math.max(0,(p.lockMsg||0)-dt);
+  if(p.mv){
+    const fv={d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]}[p.dir];
+    const dtx=Math.floor((p.x+fv[0]*(p.hw+3))/T),dty=Math.floor((p.y+fv[1]*(p.hh+3))/T),dch=grid[dty]&&grid[dty][dtx];
+    if(dch==='r'||dch==='n'){
+      const ok=dch==='r'?inv.key>0:inv.bigkey;
+      if(ok){
+        if(dch==='r')inv.key--;
+        grid[dty][dtx]='.';staticDirty=true;updateInv();snd('door');burst((dtx+.5)*T,(dty+.5)*T,'#f2c230',10,70);
+        toast(dch==='r'?'La porte rouge s\'ouvre.':'La porte au pavé noir s\'ouvre.',2);saveSoon();
+      }else if(p.lockMsg<=0){p.lockMsg=2.5;snd('locked');toast(dch==='r'?'Porte rouge : il faut une petite clé.':'Pavé noir : il faut la grande clé.',2);}
+    }
+  }
+  /* bloc vert : marcher contre lui (assez aligné) pendant PUSHT secondes le pousse d'une case */
+  let pushG=null;
+  if(p.mv&&p.kb<=0){
+    const fv={d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]}[p.dir];
+    const dtx=Math.floor((p.x+fv[0]*(p.hw+3))/T),dty=Math.floor((p.y+fv[1]*(p.hh+3))/T);
+    const g=blocks.find(b=>!b.mv&&b.tx===dtx&&b.ty===dty);
+    if(g&&(fv[0]?Math.abs(p.y-g.y)<12:Math.abs(p.x-g.x)<12))pushG=g;
+  }
+  if(pushG&&pushG===p.pushG){p.pushT+=dt;if(p.pushT>=PUSHT){p.pushT=0;tryPush(pushG,{d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]}[p.dir]);}}
+  else{p.pushG=pushG;p.pushT=0;}
+  /* coffre : un héros sans épée (HERO.ouvreAuContact, L-1) l'ouvre en marchant contre lui PUSHT secondes, aligné,
+     dans la direction du regard (comme pour pousser un bloc vert) */
+  if(HERO.ouvreAuContact){
+    let ch=null;
+    if(p.mv&&p.kb<=0){
+      const fv=DIRV[p.dir];
+      const dtx=Math.floor((p.x+fv[0]*(p.hw+3))/T),dty=Math.floor((p.y+fv[1]*(p.hh+3))/T);
+      ch=chests.find(c=>!c.open&&c.tx===dtx&&c.ty===dty)||null;
+      if(ch&&!(fv[0]?Math.abs(p.y-ch.y)<12:Math.abs(p.x-ch.x)<12))ch=null;
+    }
+    if(ch&&ch===p.chestC){p.chestT+=dt;if(p.chestT>=PUSHT){p.chestT=0;p.chestC=null;openChest(ch);}}
+    else{p.chestC=ch;p.chestT=0;}
+  }
+  updBlocks(dt);
+  /* escalier ou échelle relié : changement d'étage (bloqué tant qu'on n'a pas quitté la case d'arrivée) */
+  const here=cur+','+ptx+','+pty;
+  if(p.lock&&p.lock!==here)p.lock=null;
+  if(LINKS[here]&&!p.lock){goFloor(LINKS[here],pch);return;}
+  /* trou (sens unique) : on tombe à l'étage du dessous */
+  if(TROUS[here]){p.fallT=FALLT;p.fallTo=TROUS[here];p.inv=Math.max(p.inv,FALLT+.2);p.kb=0;p.x=(ptx+.5)*T;p.y=(pty+.5)*T;snd('swing');return;}
+  /* piège sorti sous le héros : 1 cœur */
+  if(pch==='^'&&trapState()===2)hurt(HEART,p.x,p.y+1,true);
+  /* salle quittée : ses blocs verts reviennent à leur place (comme dans Zelda) */
+  const rid=FL[cur].room[pty*W+ptx];
+  if(rid>=0){if(p.room!=null&&p.room!==rid){resetRoom(cur,p.room,false);if(search&&search.rid===p.room)search=null;}p.room=rid;}
+  if(pch==='@'){
+    /* l'escalier soigne toujours (2 cœurs) ; ce n'est plus un point de reprise : ce sont les points de sauvegarde */
+    if(!p.onS){p.onS=true;if(p.hp<p.max){p.hp=Math.min(p.max,p.hp+4);updateHearts();toast('Escalier en colimaçon : tu reprends des forces.',2);}sfx(660,.18,'triangle',.05,200);}
+  }else p.onS=false;
+  /* point de sauvegarde : marcher dessus sauvegarde la partie, et c'est là qu'on reprendra (Diego, 20/12/2026) */
+  {const si=SAVEKEY.indexOf(here);if(si>=0){if(p.onSave!==here){p.onSave=here;touchSave(si);}}else p.onSave=null;}
+  if(p.tx===undefined){p.tx=ptx;p.ty=pty;}
+  if(ptx!==p.tx||pty!==p.ty){
+    const oldCh=grid[p.ty][p.tx];
+    if(pch==='v')p.from={x:p.tx,y:p.ty};
+    /* palais avec DECO.violetVide (palais 2) : une porte violette ne se referme que sur une salle où il reste un
+       ennemi vivant (sinon, en 1 45,20 devant une porte noire, le héros serait enfermé sans même pouvoir mourir).
+       Palais 1 inchangé : ses portes violettes se referment toujours. */
+    if(oldCh==='v'&&p.from&&pch!=='v'&&(ptx!==p.from.x||pty!==p.from.y)&&(!DECO.violetVide||rid<0||roomHasEnemies(rid))){
+      grid[p.ty][p.tx]='Z';staticDirty=true;shake=.3;sfx(110,.3,'sawtooth',.07,-50);
+      toast('La porte violette se referme derrière toi.',2);
+      if(rid>=0)checkStuck(rid);
+    }
+    p.tx=ptx;p.ty=pty;
+  }
+  /* ennemis */
+  for(const a of ants)updAnt(a,dt);
+  for(const b of bosses)updBoss(b,dt);
+  for(const t of turrets)updTurret(t,dt);
+  /* flèches et éclats */
+  for(let i=shots.length-1;i>=0;i--){
+    const s=shots[i];s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;
+    let gone=s.life<=0;
+    if(!gone&&stopTile(Math.floor(s.x/T),Math.floor(s.y/T)))gone=true;
+    /* r : demi-taille du tir (5 par défaut ; boules de L-1 : 4 et 7). pierce : traverse les fourmis, une touche
+       par fourmi (s.hit) ; la petite boule s'arrête à la première fourmi comme la flèche */
+    const r=s.r||5;
+    if(!gone){for(const a of ants){if(a.hp>0&&overlap(s.x,s.y,r,r,a.x,a.y,a.hw,a.hh)){
+      if(s.pierce){if(s.hit.has(a))continue;s.hit.add(a);}
+      hitAnt(a,s.dmg,s.x-s.vx,s.y-s.vy);if(s.k==='arrow'||s.k==='boule'){gone=true;break;}}}}
+    if(!gone){for(const b of bosses){if(!b.dead&&overlap(s.x,s.y,r,r,b.x,b.y,b.hw,b.hh)){hitBoss(b,s.dmg,s.x-s.vx,s.y-s.vy);gone=true;break;}}}
+    if(!gone){for(const t of turrets)if(overlap(s.x,s.y,r,r,t.x,t.y,12,12)){gone=true;sfx(700,.06,'square',.04,-200);break;}}
+    if(!gone){for(const o of orbs)if(overlap(s.x,s.y,r,r,o.x,o.y,12,12)){gone=true;if(o.cd<=0){o.cd=.6;toggleMode();}break;}}
+    if(!gone){for(const po of pots)if(po.alive&&overlap(s.x,s.y,r,r,po.x,po.y,12,12)){breakPot(po);gone=true;break;}}
+    if(!gone){for(const ch of chests)if(overlap(s.x,s.y,r,r,ch.x,ch.y,12,12)){gone=true;break;}}
+    if(gone){shots.splice(i,1);burst(s.x,s.y,s.k==='beam'?'#9ff0ff':s.k==='boule'||s.k==='bouleC'?'#8cf27a':'#c9ced6',s.k==='bouleC'?10:4,s.k==='bouleC'?70:40);}
+  }
+  for(let i=bombs.length-1;i>=0;i--){const b=bombs[i];b.t-=dt;if(b.t<=0){bombs.splice(i,1);explode(b.x,b.y);}}
+  for(let i=booms.length-1;i>=0;i--){booms[i].t-=dt;if(booms[i].t<=0)booms.splice(i,1);}
+  for(let i=rubble.length-1;i>=0;i--){rubble[i].t-=dt;if(rubble[i].t<=0)rubble.splice(i,1);}
+  /* lasers */
+  for(let i=lasers.length-1;i>=0;i--){
+    const l=lasers[i];l.x+=l.vx*dt;l.y+=l.vy*dt;l.life-=dt;
+    if(l.life<=0||stopTile(Math.floor(l.x/T),Math.floor(l.y/T))){lasers.splice(i,1);burst(l.x,l.y,l.k==='fire'?'#ffd040':l.k==='poison'?'#c060e8':'#ff8a2a',l.k==='fire'?8:4,40);continue;}
+    const lr=l.k==='fire'?6:4;
+    if(overlap(l.x,l.y,lr,lr,p.x,p.y,p.hw,p.hh)){lasers.splice(i,1);hurt(HEART,l.x-l.vx*.1,l.y-l.vy*.1);}
+  }
+  /* coeurs */
+  for(let i=drops.length-1;i>=0;i--){
+    const d=drops[i];d.t+=dt;
+    if(overlap(d.x,d.y,7,7,p.x,p.y,p.hw,p.hh)){
+      drops.splice(i,1);
+      const msg=give(d.k);if(d.keep&&msg){toast(msg,2.5);found={k:iconOf(d.k),t:1.2,t0:1.2};}
+      snd(d.k==='piece'?'coin':d.k==='coeur'?'heart':(LV.fin&&d.k===LV.fin.objet)||d.k==='bijou'?'bijou':'item');
+      if(LV.fin&&d.k===LV.fin.objet){toast(msg,1.5);bijouT=1.5;p.inv=Math.max(p.inv,2);}
+    }
+    else if(d.t>14&&!d.keep)drops.splice(i,1);
+  }
+  for(let i=potions.length-1;i>=0;i--){
+    const m=potions[i];
+    if(overlap(m.x,m.y,8,8,p.x,p.y,p.hw,p.hh)){potions.splice(i,1);FL[cur].potT.add(m.tx+','+m.ty);toast(give('magie'),2.5);snd('potion');}
+  }
+  for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.life-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=120*dt;if(q.life<=0)parts.splice(i,1);}
+  shake=Math.max(0,shake-dt);
+  if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('on');}
+  if(!LV.fin&&!won&&allBosses.length&&allBosses.every(b=>b.dead)&&mode==='play')win();
+  if(sayT>0){sayT-=dt;if(sayT<=0)$('say').classList.remove('on');}
+  if(bijouT>0){bijouT-=dt;if(bijouT<=0)finish();}
+  if(finT>0){finT-=dt;if(finT<=0)win();}
+}
+function updAnt(a,dt){
+  if(a.hp<=0)return;
+  a.flash=Math.max(0,a.flash-dt);a.inv=Math.max(0,a.inv-dt);
+  if(a.kb>0){a.kb-=dt;moveEnt(a,a.kx*dt,a.ky*dt);return;}
+  const p=player,dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)||1;
+  if(mode!=='play'){return;}
+  const sight=(a.sight||(a.g?6.5:5.5))*T;
+  let vx=0,vy=0;
+  a.t-=dt;
+  a.atkT=Math.max(0,a.atkT-dt);
+  if(a.crache&&d<sight){
+    /* scorpion rose : recule si le héros est trop près, approche s'il est loin, sinon tourne doucement autour ;
+       crache une goutte de poison quand il le voit (SPIT) */
+    a.chasing=true;
+    if(a.t<=0){a.t=1+Math.random()*1.5;a.wx=Math.random()<.5?-1:1;}
+    const s=d<SPIT.near*T?-1:d>SPIT.far*T?1:0;
+    vx=(s?dx/d*s:-dy/d*a.wx*.45)*a.sp;vy=(s?dy/d*s:dx/d*a.wx*.45)*a.sp;
+    a.spitT-=dt;
+    if(a.spitT<=0){
+      if(lineClear(a.x,a.y,p.x,p.y)){a.spitT=SPIT.cd;a.atkT=.4;lasers.push({k:'poison',x:a.x+dx/d*12,y:a.y+dy/d*12,vx:dx/d*SPIT.vit,vy:dy/d*SPIT.vit,life:SPIT.vie});sfx(520,.12,'triangle',.04,-260);}
+      else a.spitT=.3;
+    }
+  }
+  else if(d<sight){a.chasing=true;vx=dx/d*a.sp;vy=dy/d*a.sp;if(a.art&&d<1.7*T)a.atkT=.2;}   /* scorpion vert : pinces ouvertes tout près */
+  else{
+    a.chasing=false;
+    if(a.t<=0){a.t=.8+Math.random()*1.6;const ang=Math.random()*6.283;a.wx=Math.cos(ang);a.wy=Math.sin(ang);if(Math.random()<.35){a.wx=0;a.wy=0;}}
+    vx=a.wx*a.sp*.45;vy=a.wy*a.sp*.45;
+  }
+  const bx=a.x,by=a.y;moveEnt(a,vx*dt,vy*dt);
+  if((vx||vy)){a.step+=dt*(a.chasing?10:6);if(a.x===bx&&a.y===by&&!a.chasing)a.t=0;}
+  if(a.crache&&a.chasing){if(Math.abs(dx)>Math.abs(dy))a.dir=dx>0?'r':'l';else a.dir=dy>0?'d':'u';}   /* il regarde le héros */
+  else if(Math.abs(vx)>Math.abs(vy))a.dir=vx>0?'r':'l';else if(vx||vy)a.dir=vy>0?'d':'u';
+  if(overlap(a.x,a.y,a.hw-1,a.hh-1,p.x,p.y,p.hw,p.hh))hurt(a.dmg,a.x,a.y);
+}
+function updBoss(b,dt){
+  if(b.dead)return;
+  b.flash=Math.max(0,b.flash-dt);
+  const p=player,dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy)||1;
+  if(b.kb>0){b.kb-=dt;moveEnt(b,b.kx*dt,b.ky*dt);return;}
+  if(mode!=='play')return;
+  if(!b.awake){if(d<8.5*T&&lineClearLoose(b,p))wake(b);else return;}
+  if(!b.spoke)wake(b);   /* réveillée par un coup avant de l'avoir vue : elle parle quand même */
+  b.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy>0?'d':'u');
+  /* le boss parle d'abord (bulle) : il attend un peu, le joueur, lui, n'est pas bloqué */
+  if(b.talkT>0){b.talkT-=dt;b.step+=dt*2;}
+  else if(b.kind==='q'){
+    if(d>1.6*T)moveEnt(b,dx/d*b.sp*dt,dy/d*b.sp*dt);
+    b.step+=dt*5;
+    /* pond des jeunes fourmis (2 coups), au plus QMAX vivantes */
+    b.spawnT-=dt;
+    const alive=ants.filter(a=>a.hp>0&&a.minion).length;
+    if(b.spawnT<=0&&alive<QMAX){
+      b.spawnT=QEGG;
+      for(const [ox,oy] of [[-40,0],[40,0],[0,-40],[0,40]]){
+        const sx=b.x+ox,sy=b.y+oy;
+        if(!boxHits(sx,sy,8,8)){const m=newAnt('fourmi2',sx,sy);m.minion=true;m.chasing=true;ants.push(m);eggFx.push({x:sx,y:sy,t:.4});burst(sx,sy,'#f78ea4',6,50);sfx(420,.1,'triangle',.04,200);break;}
+      }
+    }
+  }else if(b.kind==='z'){
+    /* roi scorpion : marche vers toi, puis attaque, une fois sur deux : queue (dard levé ZSC.tailWind s, puis
+       3 gouttes de poison en éventail) ou pinces (pinces levées ZSC.chargeWind s, direction fixée vers le héros,
+       puis il fonce en ligne droite jusqu'au mur, ZSC.chargeMax s au plus) */
+    b.stT-=dt;
+    if(b.st==='walk'){
+      if(d>2.2*T)moveEnt(b,dx/d*b.sp*dt,dy/d*b.sp*dt);
+      b.step+=dt*5;
+      if(b.stT<=0){
+        if(b.next==='tail'){b.st='tail';b.stT=ZSC.tailWind;b.next='pinch';sfx(380,.4,'triangle',.05,300);}
+        else{b.st='pinchW';b.stT=ZSC.chargeWind;b.next='tail';b.cvx=dx/d;b.cvy=dy/d;sfx(200,.5,'sawtooth',.05,150);}
+      }
+    }else if(b.st==='tail'){
+      if(b.stT<=0){
+        const ang=Math.atan2(dy,dx),fx=b.x+Math.cos(ang)*26,fy=b.y-10+Math.sin(ang)*26;
+        for(const da of [-ZSC.fan,0,ZSC.fan])lasers.push({k:'poison',x:fx,y:fy,vx:Math.cos(ang+da)*ZSC.dropSp,vy:Math.sin(ang+da)*ZSC.dropSp,life:2.6});
+        sfx(520,.2,'triangle',.06,-300);
+        b.st='rest';b.stT=ZSC.rest;
+      }
+    }else if(b.st==='pinchW'){
+      b.cvx=dx/d;b.cvy=dy/d;   /* il vise jusqu'au bout de l'annonce */
+      if(b.stT<=0){b.st='charge';b.stT=ZSC.chargeMax;shake=Math.max(shake,.15);sfx(110,.35,'sawtooth',.08,-40);}
+    }else if(b.st==='charge'){
+      const ox=b.x,oy=b.y;moveEnt(b,b.cvx*ZSC.chargeSp*dt,b.cvy*ZSC.chargeSp*dt);b.step+=dt*12;
+      /* arrêté par un mur (ou presque plus de mouvement) : fin de la charge */
+      if(b.stT<=0||Math.hypot(b.x-ox,b.y-oy)<ZSC.chargeSp*dt*.6){if(b.stT>0){shake=Math.max(shake,.3);sfx(90,.25,'square',.07,-30);}b.st='rest';b.stT=ZSC.rest+.3;}
+    }else{if(b.stT<=0){b.st='walk';b.stT=1.3+Math.random()*.7;}}
+  }else{
+    /* roi : marche lentement vers toi, gonfle (clignote), puis crache 3 boules de feu ; il ne charge plus */
+    b.stT-=dt;
+    if(b.st==='walk'){
+      if(d>2.6*T)moveEnt(b,dx/d*b.sp*dt,dy/d*b.sp*dt);
+      b.step+=dt*5;
+      if(b.stT<=0){b.st='wind';b.stT=.6;sfx(300,.5,'sawtooth',.05,200);}
+    }else if(b.st==='wind'){
+      if(b.stT<=0){
+        const ang=Math.atan2(dy,dx),fx=b.x+Math.cos(ang)*24,fy=b.y+Math.sin(ang)*24;
+        for(const da of [-.28,0,.28])lasers.push({k:'fire',x:fx,y:fy,vx:Math.cos(ang+da)*FIRESP,vy:Math.sin(ang+da)*FIRESP,life:2.5});
+        sfx(120,.45,'sawtooth',.08,-60);shake=.12;
+        b.st='rest';b.stT=.5;
+      }
+    }else{if(b.stT<=0){b.st='walk';b.stT=1.6+Math.random()*.8;}}
+  }
+  if(overlap(b.x,b.y,b.hw-3,b.hh-3,p.x,p.y,p.hw,p.hh))hurt(b.dmg,b.x,b.y,true);
+}
+const QMAX=4,QEGG=4,FIRESP=150;
+function wake(b){
+  b.awake=true;b.spoke=true;b.talkT=1.5;snd('boss');
+  say(b,BOSSTALK[b.kind][0]);
+}
+function lineClearLoose(a,b){return lineClear(a.x,a.y,b.x,b.y)||Math.hypot(a.x-b.x,a.y-b.y)<5*T;}
+function updTurret(t,dt){
+  t.cd-=dt;
+  const p=player,dx=p.x-t.x,dy=p.y-t.y,d=Math.hypot(dx,dy)||1;
+  const sees=mode==='play'&&d<10*T&&lineClear(t.x,t.y,p.x,p.y);
+  t.ox=clamp(dx/d*1.2,-1,1);t.oy=clamp(dy/d*1.2,-1,1);
+  t.see=sees?Math.min(1,t.see+dt*2):0;
+  t.charge=sees&&t.cd<.3;
+  if(sees&&t.see>=.6&&t.cd<=0){
+    t.cd=1.8;lasers.push({x:t.x,y:t.y,vx:dx/d*200,vy:dy/d*200,life:2});sfx(900,.12,'sawtooth',.04,-500);
+  }
+}
+
+/* ---------- affichage ---------- */
+let staticCv=null,staticDirty=true;
+/* effets « au-delà de la SNES » (ombres douces, lumière, vignettage, reflets) : touche F ou bouton du HUD,
+   mémorisé ; coupés tout seuls si le jeu tombe sous ~45 images/s pendant 3 s */
+let fxOn=(()=>{try{return localStorage.getItem('palais-fx')!=='0';}catch(e){return true;}})();
+let fxAuto=true,fxSlow=0,fxEma=16.7;
+/* why : 'manuel' (touche F, bouton : mémorisé, coupure auto désactivée pour la session), 'auto' (lenteur : non mémorisé) */
+function setFx(on,why){
+  fxOn=on;staticDirty=true;fxSlow=0;
+  if(why==='manuel'){fxAuto=false;try{localStorage.setItem('palais-fx',on?'1':'0');}catch(e){}}
+  const b=$('fxb');if(b){b.innerHTML='Effets : <b>'+(on?'oui':'non')+'</b>';b.setAttribute('aria-pressed',on?'true':'false');}
+  if(why==='auto')toast('Effets coupés : l\'appareil est un peu lent. Touche Effets pour les remettre.',3);
+}
+/* case telle qu'on la voit : une cachette fermée a l'air d'un mur */
+function vis(tx,ty){return FL[cur].hidden.has(ty*W+tx)?'#':grid[ty][tx];}
+function at(tx,ty){return tx<0||ty<0||tx>=W||ty>=H?' ':vis(tx,ty);}
+/* ce qui forme une ligne de mur (pour choisir mur de face / dessus et le sens des portes) */
+const wallish=ch=>'# srnvZEjJ'.includes(ch);
+function floorVar(tx,ty){const r=hash(tx,ty);return r<.4?0:r<.7?1:r<.88?2:3;}
+function renderStatic(){
+  if(!staticCv){staticCv=document.createElement('canvas');staticCv.width=W*T;staticCv.height=H*T;}
+  const c=staticCv.getContext('2d');c.imageSmoothingEnabled=false;
+  c.fillStyle='#0b0a0e';c.fillRect(0,0,W*T,H*T);
+  const fk=FLOORKIND[cur]||'o',F=ART.floor[fk];
+  const opened=new Set((LV.secrets||[]).filter(s=>s.f===cur&&grid[s.y][s.x]!=='s').map(s=>s.y*W+s.x));
+  for(let ty=0;ty<H;ty++)for(let tx=0;tx<W;tx++){
+    const ch=at(tx,ty),X=tx*T,Y=ty*T;
+    if(ch===' ')continue;
+    const v=Math.floor(hash(tx*7+3,ty*13+1)*999);
+    if(ch==='#'||ch==='s'){
+      const face=!wallish(at(tx,ty+1));
+      if(ch==='s')c.drawImage(face?ART.secret:SECRET_TOP,X,Y);
+      else if(face)c.drawImage((WALLS.faceMoss&&hash(tx+101,ty+57)<(fk==='d'?.3:.05)?WALLS.faceMoss:WALLS.face)[v%3],X,Y);
+      else c.drawImage(WALLS.top[v%3],X,Y);
+      continue;
+    }
+    c.drawImage(F[floorVar(tx,ty)],X,Y);
+    if('rnvZjJ'.includes(ch)){
+      /* porte : « h » dans un mur horizontal (murs à gauche et à droite), sinon « v » ; jaune : j fermée, J ouverte */
+      const o=wallish(at(tx-1,ty))&&wallish(at(tx+1,ty))?'h':'v';
+      c.drawImage(ch==='r'?ART.door.red[o]:ch==='n'?ART.door.big[o]:ch==='j'?ART.porteJaune[o][2]:ch==='J'?ART.porteJaune[o][0]:ART.door.violet[o][ch==='v'?0:2],X,Y);
+      continue;
+    }
+    if(ch==='^')c.drawImage(ART.piege.down,X,Y);   /* piège : rentré ici, l'animation est dans draw() */
+    if(ch==='E'){c.drawImage(ART.entrance,X,Y);continue;}
+    if(ch==='t'){
+      const u=at(tx,ty-1)==='t',d=at(tx,ty+1)==='t',l=at(tx-1,ty)==='t',r=at(tx+1,ty)==='t',C=ART.carpet;
+      c.drawImage((u||d||!(l||r))?(!u&&d?C.vStart:u&&!d?C.vEnd:C.v):(!l&&r?C.hStart:l&&!r?C.hEnd:C.h),X,Y);
+    }
+    else if(ch==='H')c.drawImage(ART.ladder,X,Y);
+    else if(ch==='@')c.drawImage(ART.stairs,X,Y);
+    else if(ch==='b')c.drawImage(ART.blue.down,X,Y);
+    else if(opened.has(ty*W+tx))c.drawImage(ART.rubble,X,Y);
+    if(fxOn){
+      if(wallish(at(tx,ty-1)))c.drawImage(AO.t,X,Y);
+      if(wallish(at(tx-1,ty)))c.drawImage(AO.l,X,Y);
+      if(wallish(at(tx+1,ty)))c.drawImage(AO.r,X+22,Y);
+    }
+  }
+  /* trous (palais 2) : un sprite 64 x 64 par bloc 2 x 2 de cases D, posé sur sa case en haut à gauche */
+  for(const t of LV.trous||[])if(t.f===cur&&at(t.x-1,t.y)!=='D'&&at(t.x,t.y-1)!=='D')c.drawImage(ART.trou,t.x*T,t.y*T);
+  SAVES.forEach((sp,i)=>{if(sp.f===cur&&!FL[cur].hidden.has(sp.y*W+sp.x))c.drawImage(i===cpI?ART.save.on:ART.save.off,sp.x*T,sp.y*T);});staticCp=cpI;
+  staticDirty=false;mapVer++;
+}
+const PXMAX_DEF=1;
+const cam={x:0,y:0},camM={t:0,b:0};
+/* rectangle des cases non vides d'un étage (en pixels du jeu) */
+function floorBox(f){
+  const g=FL[f].grid;let x0=W,y0=H,x1=0,y1=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(g[y][x]!==' '){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+1);y1=Math.max(y1,y+1);}
+  return {x0:x0*T,y0:y0*T,x1:x1*T,y1:y1*T};
+}
+/* marges de la caméra : la hauteur du HUD en haut, celle des commandes en bas (en pixels du jeu) */
+function camMargins(){const k=dpr/GP;camM.t=$('hud').offsetHeight*k;camM.b=Math.max(0,$('pad').offsetHeight-40)*k;}
+/* rendu net : une case = 32 px CSS fois ZOOM (entier : 1 sur téléphone, 2 sur tablette dès que 14 x 10 cases
+   tiennent encore) ; GP = pixels physiques par pixel du jeu, toujours entier. ZOOM_MAX=1 : 32 px CSS partout.
+   Écrans très denses : le canvas est rendu à une résolution divisée par D (diviseur entier de GP) puis agrandi
+   par le navigateur (image-rendering:pixelated) : PX = GP/D pixels du canvas par pixel du jeu, au plus PXMAX.
+   Chaque pixel du jeu reste un carré de GP x GP pixels physiques : même netteté, beaucoup moins de pixels à peindre. */
+const ZOOM_MAX=2;let ZOOM=1,PXMAX=PXMAX_DEF,GP=1;
+let vw=0,vh=0,dpr=1,PX=1,viewW=0,viewH=0,lightCv=null,lx=null,vignette=null,lastDraw=0;
+function resize(){
+  dpr=Math.min(window.devicePixelRatio||1,3);
+  const r=cv.getBoundingClientRect();vw=r.width;vh=r.height;
+  ZOOM=clamp(Math.floor(Math.min(vw/(14*T),vh/(10*T))),1,ZOOM_MAX);
+  GP=Math.max(1,Math.round(dpr*ZOOM));
+  let D=1;while(GP/D>PXMAX||GP%D)D++;
+  PX=GP/D;
+  cv.width=Math.max(1,Math.round(vw*dpr/D));cv.height=Math.max(1,Math.round(vh*dpr/D));
+  viewW=cv.width/PX;viewH=cv.height/PX;
+  ctx.imageSmoothingEnabled=false;
+  /* carte d'obscurité à mi-résolution du jeu */
+  lightCv=mk(Math.ceil(viewW/2)+3,Math.ceil(viewH/2)+3,()=>{});lx=lightCv.getContext('2d');lx.imageSmoothingEnabled=true;
+  /* vignettage : transparent au centre, bords assombris (posé dans la carte d'obscurité) */
+  vignette=mk(128,128,c=>{const g=c.createRadialGradient(64,70,34,64,70,92);g.addColorStop(0,'rgba(12,6,22,0)');g.addColorStop(1,'rgba(12,6,22,.5)');c.fillStyle=g;c.fillRect(0,0,128,128);});
+  /* icônes du HUD : 16 pixels du sprite = un nombre entier de pixels physiques */
+  const k=Math.max(1,Math.round(1.3*dpr)),k2=Math.max(2,Math.round(2.25*dpr));
+  document.documentElement.style.setProperty('--ic',(16*k/dpr)+'px');
+  document.documentElement.style.setProperty('--ic2',(16*k2/dpr)+'px');
+  document.documentElement.style.setProperty('--ic3',(48*k/dpr)+'px');
+  camMargins();
+  miniResize();
+  if(mode==='map')layoutMap();
+  {const bb=$('bossbar');if(bb)bb.dataset.k='';}   /* rotation, taille : la barre du boss se replace à la prochaine image */
+}
+function blit(img,x,y){ctx.drawImage(img,Math.round(x),Math.round(y));}
+const DIRV={d:[0,1],u:[0,-1],l:[-1,0],r:[1,0]};
+const PING=[0,1,2,1];
+const eggFx=[];
+/* image du héros selon son état (marche, épée, bouclier, objet brandi, touché, mort) */
+function heroPose(p){
+  const x=Math.round(p.x)-16,y=Math.round(p.y)-23,H=HART;
+  if(mode==='dead')return {img:H.dead,x,y};
+  if(p.atk>0){const k=clamp(Math.floor((1-p.atk/.26)*3),0,2);return {img:H.attack[p.dir][k],slash:H.slash[p.dir][k],x:x-16,y:y-16,big:true};}
+  if(found&&found.t0-found.t<1&&!p.mv)return {img:H.hold,x,y,hold:IC[found.k]};
+  if((p.hurtT||0)>0)return {img:Math.floor(p.hurtT*20)%2?FL_W.hurt:H.hurt,x,y};
+  if((p.blkT||0)>0)return {img:H.shield[p.dir],x,y};
+  if(H.shoot&&(p.shootT||0)>0&&!p.mv)return {img:H.shoot[p.dir],x,y};
+  if(p.mv)return {img:H.walk[p.dir][Math.floor(p.step)%4],x,y};
+  return {img:H.stand[p.dir],x,y};
+}
+function bossImg(b){
+  const hit=b.flash>0&&Math.floor(b.flash*30)%2;
+  if(b.kind==='q'){
+    if(hit)return ART.queenHit;
+    if(b.awake&&b.talkT<=0&&b.spawnT>QEGG-.45)return ART.queen[2];   /* elle vient de pondre */
+    return ART.queen[Math.floor(tAnim*(b.awake?2.4:1.2))%2];
+  }
+  if(b.kind==='z'){
+    const R=ART.roiScorpion;
+    if(hit)return R.hit;
+    if(b.st==='tail'||(b.st==='rest'&&b.next==='pinch'&&b.stT>.3))return R.tail;          /* dard levé, puis crache */
+    if(b.st==='pinchW')return Math.floor(tAnim*10)%2?R.pinch:R.hit;                       /* annonce de la charge : pinces + éclairs */
+    if(b.st==='charge')return R.pinch;
+    if(b.awake&&b.st==='walk'&&b.talkT<=0)return R.walk[Math.floor(b.step)%2];
+    return R.idle[Math.floor(tAnim*(b.awake?2.4:1.2))%2];
+  }
+  if(hit)return ART.kingHit;
+  if(b.st==='wind'||(b.st==='rest'&&b.stT>.25))return ART.king[2];      /* gonfle puis crache le feu */
+  return ART.king[Math.floor(tAnim*(b.awake?2.4:1.2))%2];
+}
+function draw(){
+  const now=performance.now(),dtv=Math.min(.05,lastDraw?(now-lastDraw)/1000:0);lastDraw=now;
+  if(staticDirty||staticCp!==cpI)renderStatic();
+  const p=player,fk=FLOORKIND[cur]||'o';
+  /* le héros au milieu de la zone libre (entre le HUD et les commandes) ; la caméra reste près du plan de l'étage */
+  const fb=FL[cur].bb||(FL[cur].bb=floorBox(cur)),mt=camM.t,mb=camM.b;
+  let tx=p.x-viewW/2,ty=p.y-(mt+(viewH-mt-mb)/2);
+  const ax=fb.x0-T,bx=fb.x1+T-viewW,ay=fb.y0-mt-8,by=fb.y1+mb+8-viewH;
+  tx=bx<ax?(ax+bx)/2:clamp(tx,ax,bx);
+  ty=by<ay?(ay+by)/2:clamp(ty,ay,by);
+  if(!cam.init){cam.x=tx;cam.y=ty;cam.init=true;}
+  cam.x+=(tx-cam.x)*.2;cam.y+=(ty-cam.y)*.2;
+  const shx=shake>0?Math.round((Math.random()-.5)*5):0,shy=shake>0?Math.round((Math.random()-.5)*5):0;
+  /* caméra au pixel physique près : chaque pixel du jeu reste un carré de PX x PX */
+  const ox=Math.round((cam.x+shx)*PX),oy=Math.round((cam.y+shy)*PX),camL=ox/PX,camT=oy/PX;
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+  ctx.fillStyle='#0b0a0e';ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.setTransform(PX,0,0,PX,-ox,-oy);
+  ctx.imageSmoothingEnabled=false;
+  {const sx0=clamp(Math.floor(camL),0,W*T-1),sy0=clamp(Math.floor(camT),0,H*T-1),sw=Math.min(W*T-sx0,Math.ceil(viewW)+2),sh=Math.min(H*T-sy0,Math.ceil(viewH)+2);
+   if(sw>0&&sh>0)ctx.drawImage(staticCv,sx0,sy0,sw,sh,sx0,sy0,sw,sh);}
+  const x0=Math.max(0,Math.floor(camL/T)-1),x1=Math.min(W-1,Math.ceil((camL+viewW)/T)+1);
+  const y0=Math.max(0,Math.floor(camT/T)-1),y1=Math.min(H-1,Math.ceil((camT+viewH)/T)+1);
+  /* cases animées : blocs bleus qui sortent du sol (révélés depuis le bas), sources de lumière */
+  const lights=[],tst=trapState();
+  for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
+    const ch=grid[yy][xx];
+    if(ch==='^'){if(tst)ctx.drawImage(tst===2?ART.piege.up:ART.piege.half,xx*T,yy*T);}   /* pièges : à moitié / sortis */
+    else if(ch==='b'&&bProg>0.02){const h=Math.max(1,Math.round(32*bProg));ctx.drawImage(ART.blue.up,0,32-h,32,h,xx*T,yy*T+32-h,32,h);}
+    else if(ch==='@'&&fxOn)lights.push([GLOW.p,xx*T+16,yy*T+16,70,.55]);
+    else if(ch==='v'&&fxOn&&!FL[cur].hidden.has(yy*W+xx))lights.push([GLOW.v,xx*T+16,yy*T+16,40,.3]);
+  }
+  /* points de sauvegarde : lueur cyan qui pulse, plus forte sur celui où l'on reprendra */
+  if(fxOn)for(let i=0;i<SAVES.length;i++){const sp=SAVES[i];if(sp.f===cur)lights.push([GLOW.c,sp.x*T+16,sp.y*T+16,i===cpI?58:42,(i===cpI?.5:.28)+.12*Math.sin(tAnim*3)]);}
+  /* entités : ombre (sx,sy,largeur), clé de tri, dessin, reflet éventuel */
+  const L=[],add=(k,shx_,shy_,sw,fn,refl)=>L.push({k,sx:shx_,sy:shy_,sw,fn,refl});
+  for(const po of pots)if(po.alive&&!hidAt(po.x,po.y))add(po.y,po.x,po.y+13,22,()=>blit(ART.pot,po.x-16,po.y-16));
+  for(const o of orbs)if(!hidAt(o.x,o.y)){
+    o.flash=Math.max(0,o.flash-dtv);
+    const st=bRaised?0:1;
+    add(o.y,o.x,o.y+13,20,()=>blit(o.flash>0&&Math.floor(o.flash*30)%2?FL_W.orb[st]:ART.orb[st],o.x-16,o.y-16));
+    if(fxOn)lights.push([bRaised?GLOW.o:GLOW.b,o.x,o.y-4,50,.5]);
+  }
+  for(const t of turrets){
+    add(t.y,t.x,t.y+13,28,()=>{blit(ART.turret,t.x-16,t.y-16);ctx.drawImage(t.charge?ART.iris.charge:ART.iris.idle,Math.round(t.x-4.5+t.ox*2.4),Math.round(t.y-7+t.oy*1.8));});
+    if(fxOn)lights.push([GLOW.r,t.x,t.y-3,t.charge?60:36,t.charge?.75:.35]);
+  }
+  for(const d of drops){
+    const fade=!d.keep&&d.t>11&&Math.floor(d.t*8)%2;
+    const im=d.k==='piece'?AI.coin[Math.floor(tAnim*8)%4]:IC[iconOf(d.k)];
+    add(d.y,d.x,d.y+7,12,()=>{if(!fade)blit(im,d.x-8,d.y-9-Math.round(Math.sin(d.t*5)*2));});
+  }
+  for(const g of blocks)if(!hidAt(g.x,g.y))add(g.y,g.x,g.y+13,26,()=>blit(ART.block,g.x-16,g.y-16));
+  for(const m of potions)if(!hidAt(m.x,m.y)){add(m.y,m.x,m.y+7,12,()=>blit(AI.potion,m.x-8,m.y-9-Math.round(Math.sin(tAnim*4)*2)));if(fxOn)lights.push([GLOW.m,m.x,m.y,30,.35]);}
+  for(const ch of chests)if(!hidAt(ch.x,ch.y))add(ch.y,ch.x,ch.y+13,26,()=>blit(ch.open?ART.chest.open:ART.chest.closed,ch.x-16,ch.y-16));
+  for(const b of bombs)add(b.y,b.x,b.y+5,12,()=>blit(b.t<.7&&Math.floor(b.t*14)%2?FL_W.bomb[0]:AI.bomb[Math.floor(tAnim*10)%2],b.x-8,b.y-11));
+  for(const a of ants){
+    if(a.hp<=0)continue;
+    const k=a.pal||(a.g?'g':'o'),A=a.art?ART[a.art]:ART.ant[k],hit=a.flash>0&&Math.floor(a.flash*30)%2===0;
+    /* scorpions : marche sur 2 images, pose d'attaque (pinces ouvertes / crachat) ; fourmis : 3 images 0,1,2,1 */
+    const im=hit?A.hit[a.dir]:a.art?(a.atkT>0?A.attack[a.dir]:A[a.dir][Math.floor(a.step)%2]):A[a.dir][PING[Math.floor(a.step)%4]];
+    add(a.y,a.x,a.y+4,a.hw*2+6,()=>blit(im,a.x-16,a.y-16));
+  }
+  for(const b of bosses){
+    if(b.dead)continue;
+    const im=bossImg(b),fy=b.kind==='q'?FOOT.queen:b.kind==='z'?FOOT.z:FOOT.king;
+    add(b.y,b.x,b.y-32+fy-3,56,()=>blit(im,b.x-32,b.y-32),{img:im,x:Math.round(b.x)-32,y:Math.round(b.y)-32,foot:Math.round(b.y)-32+fy});
+    if(fxOn&&b.kind==='k'&&b.st==='wind')lights.push([GLOW.o,b.x,b.y+8,90,.6]);
+  }
+  const hp=heroPose(p);
+  {
+    const blink=mode==='play'&&p.inv>0&&!(p.hurtT>0)&&!(p.blkT>0)&&Math.floor(p.inv*14)%2;
+    add(p.y+2,p.x,p.y+7,18,()=>{
+      if(p.fallT>0){   /* chute dans un trou : le héros rapetisse en tournant vers le centre de la case */
+        const s=p.fallT/FALLT;ctx.save();ctx.translate(Math.round(p.x),Math.round(p.y));ctx.rotate((1-s)*5);ctx.globalAlpha=.4+.6*s;
+        ctx.drawImage(hp.img,-16*s,-20*s,32*s,32*s);ctx.restore();ctx.globalAlpha=1;return;
+      }
+      if(blink)ctx.globalAlpha=.4;
+      blit(hp.img,hp.x,hp.y);
+      /* canon en charge : aura ART.l1Charge sur la bouche du canon (étincelles qui se rassemblent, puis anneau plein
+         qui palpite) ; CHARGE_AT = position de la bouche par direction, en pixels depuis le centre du héros */
+      if(mode==='play'&&p.chg>=CANON.min){
+        const full=p.chg>=CANON.full,C=ART.l1Charge,o=CHARGE_AT[p.dir];
+        const im=full?C.full[Math.floor(tAnim*12)%2]:C.grow[clamp(Math.floor((p.chg-CANON.min)/(CANON.full-CANON.min)*4),0,3)];
+        ctx.globalAlpha=1;blit(im,p.x+o[0]-10,p.y+o[1]-10);ctx.globalAlpha=blink?.4:1;
+      }
+      if(hp.slash)blit(hp.slash,hp.x,hp.y);
+      if(hp.hold)blit(hp.hold,hp.x+8,hp.y-12);
+      ctx.globalAlpha=1;
+    },hp.big||mode==='dead'?null:{img:hp.img,x:hp.x,y:hp.y,foot:Math.round(p.y)+7});
+    if(fxOn)lights.push([GLOW.h,p.x,p.y-8,fk==='d'||fk==='m'?120:100,fk==='d'||fk==='m'?.8:.5]);
+    if(fxOn&&p.chg>=CANON.min)lights.push([GLOW.m,p.x,p.y-4,p.chg>=CANON.full?70:45,.7]);
+  }
+  L.sort((a,b)=>a.k-b.k);
+  if(fxOn){
+    /* reflets sur les grandes dalles de l'étage 2 (seulement si le sol continue sous les pieds) */
+    if(fk==='l'){
+      ctx.globalAlpha=.22;
+      for(const e of L){const r=e.refl;if(!r)continue;
+        const ch=at(Math.floor((r.x+r.img.width/2)/T),Math.floor((r.foot+6)/T));if(wallish(ch))continue;
+        const fr=r.foot-r.y,hh=Math.min(fr,r.img.height>32?26:16);
+        ctx.save();ctx.translate(0,2*r.foot);ctx.scale(1,-1);ctx.drawImage(r.img,0,fr-hh,r.img.width,hh,r.x,r.foot-hh,r.img.width,hh);ctx.restore();}
+      ctx.globalAlpha=1;
+    }
+    ctx.imageSmoothingEnabled=true;
+    for(const e of L){const w=e.sw,h=w*.42;ctx.drawImage(SHADOW,e.sx-w/2+1,e.sy-h/2,w,h);}
+    ctx.imageSmoothingEnabled=false;
+  }else{
+    ctx.fillStyle='rgba(0,0,0,.25)';
+    for(const e of L){const w=Math.round(e.sw*.8);ctx.fillRect(Math.round(e.sx-w/2),Math.round(e.sy-2),w,4);}
+  }
+  for(const e of L)e.fn();
+  /* œufs de la reine : un œuf apparaît et s'efface quand la jeune fourmi en sort */
+  for(let i=eggFx.length-1;i>=0;i--){const e=eggFx[i];e.t-=dtv;if(e.t<=0){eggFx.splice(i,1);continue;}ctx.globalAlpha=clamp(e.t/.25,0,1);blit(ART.egg,e.x-8,e.y-10);ctx.globalAlpha=1;}
+  /* flèches et éclats magiques */
+  for(const s of shots){
+    const hz=Math.abs(s.vx)>Math.abs(s.vy),dir=hz?(s.vx>0?'r':'l'):(s.vy>0?'d':'u');
+    if(s.k==='arrow')blit(AI.arrow[dir],s.x-8,s.y-8);
+    else if(s.k==='boule'||s.k==='bouleC'){
+      /* boules de L-1 : petite traînée, sprite vert (PROVISOIRE) */
+      const im=s.k==='boule'?ART.l1Ball.small:ART.l1Ball.big,h=im.width/2,sp=Math.hypot(s.vx,s.vy)||1;
+      for(let k=2;k>=1;k--){ctx.globalAlpha=.25*(3-k);blit(im,s.x-h-s.vx/sp*k*5,s.y-h-s.vy/sp*k*5);}
+      ctx.globalAlpha=1;blit(im,s.x-h,s.y-h);
+      if(fxOn)lights.push([GLOW.m,s.x,s.y,s.k==='boule'?40:70,.6]);
+    }else{
+      const v=DIRV[dir];
+      for(let k=3;k>=1;k--){ctx.globalAlpha=.18*(4-k);blit(IC.eclat,s.x-8-v[0]*k*6,s.y-8-v[1]*k*6);}
+      ctx.globalAlpha=1;blit(IC.eclat,s.x-8,s.y-8);
+      if(fxOn)lights.push([GLOW.c,s.x,s.y,50,.6]);
+    }
+  }
+  /* explosion de bombe : 6 images, agrandie x2 (le souffle fait ~46 px de rayon) */
+  for(const b of booms){
+    const k=clamp(Math.floor((1-b.t/.3)*6),0,5);
+    ctx.drawImage(ART.explosion[k],Math.round(b.x)-48,Math.round(b.y)-48,96,96);
+    if(fxOn)lights.push([GLOW.o,b.x,b.y,150,.9*b.t/.3+.2]);
+  }
+  /* gravats du passage secret : quelques pierres grises qui retombent */
+  for(const r of rubble){const k=1-r.t/.6;for(let i=0;i<7;i++){const a=i*0.9,d=6+k*18;ctx.globalAlpha=1-k;ctx.fillStyle=i%2?'#80858f':'#5d626b';ctx.fillRect(Math.round(r.x+Math.cos(a)*d)-3,Math.round(r.y+Math.sin(a)*d*.6+k*k*14)-3,6,5);}ctx.globalAlpha=1;}
+  /* objet trouvé pendant qu'on marche : il flotte au-dessus de la tête */
+  if(found&&!hp.hold&&mode==='play')blit(IC[found.k],p.x-8,p.y-42-Math.round(Math.sin(tAnim*6)*2));
+  /* tirs ennemis : boules de feu du roi, rayons des tourelles */
+  const lf=Math.floor(tAnim*14)%2;
+  for(const l of lasers){
+    if(l.k==='fire'){blit(ART.fireball[Math.floor(tAnim*12)%4],l.x-10,l.y-10);if(fxOn)lights.push([GLOW.o,l.x,l.y,60,.7]);continue;}
+    if(l.k==='poison'){blit(ART.poison[Math.floor(tAnim*8)%2],l.x-6,l.y-6);if(fxOn)lights.push([GLOW.v,l.x,l.y,40,.55]);continue;}
+    ctx.save();ctx.translate(Math.round(l.x),Math.round(l.y));ctx.rotate(Math.atan2(l.vy,l.vx));
+    ctx.drawImage(ART.laser.h[lf],0,0,24,10,-22,-5,24,10);ctx.fillStyle='#fff3d0';ctx.fillRect(0,-2,3,4);
+    ctx.restore();
+    if(fxOn)lights.push([GLOW.r,l.x,l.y,44,.55]);
+  }
+  for(const q of parts){ctx.globalAlpha=clamp(q.life*2.5,0,1);ctx.fillStyle=q.col;ctx.fillRect(Math.round(q.x),Math.round(q.y),q.s,q.s);}
+  ctx.globalAlpha=1;
+  if(fxOn){
+    /* ombre d'ambiance de l'étage (-1 plus sombre) : une carte d'obscurité à mi-résolution, trouée par les
+       lumières, vignettage compris, posée en UNE passe normale sans lissage (des marches de 2 pixels, comme
+       en pixel art ; « multiply » et le lissage coûtaient 2 fois plus cher sans carte graphique) ; puis les halos colorés */
+    const LR=2,olx=Math.floor(camL/LR)*LR,oly=Math.floor(camT/LR)*LR,lw=lightCv.width,lh=lightCv.height;
+    lx.globalCompositeOperation='copy';lx.globalAlpha=1;lx.fillStyle=AMB[fk];lx.fillRect(0,0,lw,lh);
+    lx.globalCompositeOperation='destination-out';
+    for(const [tex,x,y,r,a] of lights){lx.globalAlpha=Math.min(1,a);lx.drawImage(tex,(x-olx-r)/LR,(y-oly-r)/LR,2*r/LR,2*r/LR);}
+    lx.globalAlpha=1;lx.globalCompositeOperation='source-over';lx.drawImage(vignette,(camL-olx)/LR,(camT-oly)/LR,viewW/LR,viewH/LR);
+    ctx.drawImage(lightCv,olx,oly,lw*LR,lh*LR);
+    ctx.globalCompositeOperation='lighter';ctx.imageSmoothingEnabled=true;
+    for(const [tex,x,y,r,a] of lights)if(r>=40&&tex!==GLOW.h){ctx.globalAlpha=Math.min(.28,a*.35);ctx.drawImage(tex,x-r*.45,y-r*.45,r*.9,r*.9);}
+    ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+    ctx.imageSmoothingEnabled=false;
+  }
+  /* barre du boss le plus proche, posée sous le HUD (ne chevauche plus l'étiquette d'étage) */
+  let near=null,nd=1e9;
+  for(const b of bosses){if(b.dead||!b.awake)continue;const d=Math.hypot(b.x-p.x,b.y-p.y);if(d<nd&&d<11*T){nd=d;near=b;}}
+  const bb=$('bossbar');
+  if(near){
+    if(bb.hidden||bb.dataset.k!==near.kind){
+      bb.hidden=false;bb.dataset.k=near.kind;$('bossName').textContent=near.name;
+      /* sous le HUD ; si la barre (centrée) passerait sous la mini-carte (téléphone), sous la mini-carte */
+      const hb=$('hud').offsetHeight+4,mr=$('mapb').getBoundingClientRect(),half=Math.min(260,vw*.7)/2+8;
+      bb.style.top=(vw/2+half>mr.left?Math.max(hb,mr.bottom+4):hb)+'px';
+    }
+    $('bossFill').style.width=Math.max(0,near.hp/near.max*100)+'%';
+  }else if(!bb.hidden)bb.hidden=true;
+}
+
+/* ---------- interface ---------- */
+/* le HUD est en HTML : les sprites y sont des images (dataURL) générées au chargement, agrandies au pixel près (--ic) */
+const URL_={};
+function urlOf(cv){let u=URL_[cv.__u];if(!u){cv.__u=Object.keys(URL_).length+1;u=URL_[cv.__u]=cv.toDataURL();}return u;}
+function img(cv,cls){return '<img class="'+(cls||'i16')+'" alt="" src="'+urlOf(cv)+'">';}
+/* texte en police pixel : le « É » majuscule manque dans la police, on dessine l'accent sur un E */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function pxT(s){return esc(s).replace(/É/g,'<span class="ea">E</span>');}
+function updateHearts(){
+  const U=ART.hud;let h='';
+  for(let i=0;i<player.max/2;i++){const v=player.hp-i*2;h+=img(v>=2?U.heartFull:(v>=1?U.heartHalf:U.heartEmpty));}
+  $('hearts').innerHTML=h;$('hud').classList.toggle('many',player.max/2>10);
+  updateEssais();
+}
+function updateEssais(){const e=$('essais');e.hidden=!ESSAIS;if(ESSAIS)e.innerHTML='Essais : <b>'+essais+'</b>';}
+function updateFloor(){$('floor').innerHTML='<span>'+pxT('Étage')+'</span><b>'+esc(FLOORTAG[cur]||cur)+'</b>';}
+function updateMode(){$('mode').innerHTML='Blocs : <b>'+(bRaised?'sortis':'rentrés')+'</b>';}
+
+const CT=[['coin',ART.hud.coin],['bomb',ART.hud.bomb],['arrow',ART.hud.arrow],['key',ART.hud.key],['bigkey',ART.hud.bigKey],['bijou',ART.hud.jewel],['piece',ART.hud.heartPiece],['boots',ART.hud.boots]];
+function initInv(){
+  $('magicIc').outerHTML=img(ART.hud.potion);
+  $('inv').innerHTML=CT.map(c=>'<span class="ct" id="ct-'+c[0]+'">'+img(c[1])+'<b id="n-'+c[0]+'">0</b></span>').join('');
+}
+function updateInv(){
+  $('n-coin').textContent=inv.coin;$('n-bomb').textContent=inv.bomb;$('n-arrow').textContent=inv.arrow;
+  $('n-key').textContent=inv.key;$('n-piece').textContent=inv.piece+'/4';$('n-boots').textContent='OK';$('n-bigkey').textContent='OK';$('n-bijou').textContent=inv.bijou;$('ct-bigkey').hidden=!inv.bigkey;$('ct-bijou').hidden=inv.bijou<=0;
+  $('ct-arrow').hidden=!inv.arc;$('ct-key').hidden=inv.key<=0;$('ct-piece').hidden=inv.piece<=0;$('ct-boots').hidden=!inv.boots;
+  updateSlot();camMargins();
+}
+let lastSlot='';
+function updateSlot(){
+  const l=itemList();if(sel>=l.length)sel=0;const it=l[sel];
+  if(it!==lastSlot){lastSlot=it;$('slot').innerHTML=img(IC[ITEMS[it].ic],'i32');}
+  $('slotn').textContent=ITEMS[it].n();
+}
+function updateMagicBar(){const w=Math.round(magic/MAGIC*100);if(w!==lastMagicW){lastMagicW=w;$('magicFill').style.width=w+'%';}}
+function iconCanvas(fn,w,h){return mk(w||32,h||32,fn);}
+function legendHtml(){
+  /* aide de l'écran titre : seulement ce qui est vrai dans le jeu aujourd'hui */
+  const items=[
+    ['ants','<b>Fourmis</b> vertes, rouges, orange : frappe-les à l\'épée.'],
+    ['turret','<b>Tourelles</b> : elles tirent quand elles te voient.'],
+    ['orb','<b>Orbes</b> : un coup d\'épée fait bouger les blocs bleus.'],
+    ['keys','<b>Petite clé</b> : porte rouge. <b>Grande clé</b> : porte au pavé noir.'],
+    ['stairs','<b>Escalier rose</b> : change d\'étage.'],
+    ['save','<b>Point de sauvegarde</b> : marche dessus pour sauvegarder ; tu y repars si les fourmis t\'attrapent.'],
+    ['door','<b>Porte violette</b> : elle se referme derrière toi.'],
+    ['chest','<b>Coffres et pots</b> : frappe-les pour trouver des objets.']
+  ];
+  return '<ul class="legend">'+items.map(i=>'<li data-i="'+i[0]+'"><span class="ic"></span><span>'+i[1]+'</span></li>').join('')+'</ul>';
+}
+/* petites scènes des cartes (titre, fin) : 192 x 48 pixels du jeu, agrandies d'un nombre entier de fois */
+function bannerCanvas(kind){
+  return mk(192,56,c=>{
+    for(let x=0;x<6;x++){c.drawImage(ART.wall.face[x%3],x*32,-12);c.drawImage(ART.floor[kind==='fin'?'l':'o'][floorVar(x,3)],x*32,20);c.drawImage(ART.floor[kind==='fin'?'l':'o'][floorVar(x,4)],x*32,52);}
+    const sh=(x,y,w)=>{c.save();c.imageSmoothingEnabled=true;c.drawImage(SHADOW,x-w/2,y-w*.21,w,w*.42);c.restore();};
+    if(kind==='fin'){
+      sh(96,52,22);c.drawImage(HART.hold,80,22);c.drawImage(AI.jewel,88,10);
+      sh(40,50,18);c.drawImage(ART.ant.g.r[0],24,30);sh(152,50,18);c.drawImage(ART.ant.r.l[1],136,30);
+    }else{
+      sh(36,52,20);c.drawImage(HART.stand.r,20,22);
+      c.drawImage(ART.chest.closed,60,22);
+      [['g',96],['r',128],['o',160]].forEach(([k,x],i)=>{sh(x,50,20);c.drawImage(ART.ant[k].l[i%3],x-16,30);});
+    }
+  });
+}
+function fillIcons(card){
+  const half=(c,im,x,y)=>c.drawImage(im,0,0,im.width,im.height,x,y,im.width/2,im.height/2);
+  const fn={
+    ants:c=>{half(c,ART.ant.g.r[0],0,0);half(c,ART.ant.r.r[1],16,0);half(c,ART.ant.o.r[2],8,16);},
+    turret:c=>{c.drawImage(ART.turret,0,0);c.drawImage(ART.iris.idle,12,9);},
+    orb:c=>c.drawImage(ART.orb[1],0,0),stairs:c=>c.drawImage(ART.stairs,0,0),save:c=>{c.drawImage(ART.floor.o[0],0,0);c.drawImage(SAVE_TILE,0,0);},
+    door:c=>{c.drawImage(ART.floor.o[0],0,0);c.drawImage(ART.door.violet.h[2],0,0);},
+    keys:c=>{c.drawImage(AI.key,0,1);c.drawImage(AI.bigKey,16,15);},
+    chest:c=>{half(c,ART.chest.closed,0,2);half(c,ART.pot,15,15);}
+  };
+  card.querySelectorAll('li[data-i]').forEach(li=>{const k=li.getAttribute('data-i');li.querySelector('.ic').replaceWith(iconCanvas(fn[k]));});
+  card.querySelectorAll('[data-banner]').forEach(el=>{
+    const b=bannerCanvas(el.getAttribute('data-banner'));b.className='banner';
+    const avail=Math.max(192,(card.clientWidth-36)*dpr),k=Math.max(1,Math.min(Math.floor(avail/192),Math.round(2*dpr)));
+    b.style.width=(192*k/dpr)+'px';b.style.height=(56*k/dpr)+'px';el.replaceWith(b);
+  });
+}
+/* carte de menu : un bouton principal, des boutons en plus (extra : [{id,label,cls,onClick}]),
+   l'aide manette (« bouton du bas : valider ») et le numéro de version ; menuSel = bouton choisi au clavier/à la manette */
+function showCard(html,btnId,btnLabel,onClick,extra,opts){
+  const card=$('card'),more=(extra||[]);card.classList.remove('wide');
+  card.innerHTML=html+'<button class="btn" id="'+btnId+'" type="button">'+btnLabel+'</button>'
+    +more.map(b=>'<button class="btn '+(b.cls||'')+'" id="'+b.id+'" type="button">'+b.label+'</button>').join('')
+    +'<p class="padonly">'+diaSvg(0)+' valider · '+crossSvg()+' choisir</p><p id="ver">version '+BUILD+'</p>';
+  $('overlay').hidden=false;fillIcons(card);
+  $(btnId).addEventListener('click',()=>{snd('ok');onClick();});
+  for(const b of more)$(b.id).addEventListener('click',()=>{if(b.id!=='sndp')snd('ok');b.onClick();});
+  const first=opts&&opts.sel?menuBtns().indexOf($(opts.sel)):0;
+  menuPick(Math.max(0,first));menuAt=performance.now();
+}
+let menuSel=0;
+/* boutons du menu dans l'ordre de la page ; ceux qui ont le même data-row forment une ligne (objets de la pause) */
+function menuBtns(){return $('overlay').hidden?[]:[...$('card').querySelectorAll('button.btn,button.itm')];}
+function menuPick(i){const l=menuBtns();if(!l.length)return;menuSel=(i+l.length)%l.length;l.forEach((b,k)=>b.classList.toggle('sel',k===menuSel));}
+/* croix, stick ou flèches : gauche/droite dans une ligne (objets), sinon bouton précédent/suivant ;
+   en arrivant sur une ligne on se pose sur l'objet en cours */
+function menuMove(dx,dy){
+  const l=menuBtns();if(!l.length)return;
+  const b=l[menuSel],row=b&&b.dataset.row;
+  if(dx&&row){const r=l.filter(x=>x.dataset.row===row);menuPick(l.indexOf(r[(r.indexOf(b)+dx+r.length)%r.length]));return;}
+  const d=dy||dx;let i=menuSel,n=0;
+  do{i=(i+d+l.length)%l.length;n++;}while(row&&l[i].dataset.row===row&&n<l.length);
+  const nr=l[i].dataset.row;
+  if(nr){const r=l.filter(x=>x.dataset.row===nr);i=l.indexOf(r.find(x=>x.classList.contains('cur'))||r[0]);}
+  menuPick(i);snd('tick');
+}
+let menuAt=0;
+/* garde de 0,35 s : un coup d'épée martelé au moment de la mort ne relance pas la partie par erreur */
+function menuGo(){if(performance.now()-menuAt<350)return;const b=menuBtns()[menuSel];if(b)b.click();}
+/* pause : Start, Échap, P ou le bouton Pause du HUD ; aussi quand la page passe en arrière-plan */
+function pauseGame(){
+  if(mode!=='play')return;
+  mode='pause';saveNow();snd('pause');$('say').classList.remove('on');attackReq=useReq=false; /* la reine ou le roi parle : on cache la bulle, sayT garde le temps restant */
+  showPause('resume');
+}
+/* carte de la pause : le menu des objets (choisir l'objet du bouton objet), REPRENDRE (choisi d'abord), CARTE */
+function showPause(selId){
+  const l=itemList();
+  const items='<p class="ilab">Objets</p><div class="itms">'+l.map((k,i)=>'<button class="itm'+(i===sel?' cur':'')+'" type="button" data-row="items" data-i="'+i+'" aria-label="'+esc(ITEMS[k].nom)+'">'
+    +img(IC[ITEMS[k].ic],'i32')+'<span>'+pxT(ITEMS[k].nom)+'</span><b>'+esc(ITEMS[k].n())+'</b></button>').join('')+'</div>';
+  showCard('<h1>Pause</h1><p>Le palais t\'attend.</p>'+items,'resume','REPRENDRE',resumeGame,[{id:'mapgo',label:'CARTE',cls:'alt',onClick:()=>openMap()},{id:'sndp',label:SND_NAMES[AUD.mode].toUpperCase(),cls:'alt',onClick:()=>setSnd(AUD.mode+1)}],{sel:selId});
+  $('card').querySelectorAll('.itm').forEach(b=>b.addEventListener('click',()=>pickItem(+b.dataset.i)));
+}
+/* choisir un objet dans la pause le prend ET relance le jeu (Diego, 20/12/2026) ; R, bouton de gauche et
+   gâchettes font défiler les objets sans quitter la pause */
+function pickItem(i){
+  if(mode!=='pause')return;
+  sel=i;updateSlot();refreshItems();snd('tick');
+  attackReq=useReq=false;resumeGame();
+}
+function refreshItems(){$('card').querySelectorAll('.itm').forEach(b=>b.classList.toggle('cur',+b.dataset.i===sel));}
+function resumeGame(){if(mode!=='pause')return;$('overlay').hidden=true;mode='play';if(sayT>0)$('say').classList.add('on');}
+
+/* ---------- carte : mini-carte (toujours visible) et écran Carte (jeu en pause) ----------
+   Couleurs de la légende des étages : -1 marron foncé, RC marron-orange, 1 jaune, 2 pêche. Seules les salles
+   visitées sont dessinées (le reste noir), avec leurs murs, portes, escaliers (rose) et échelles (violet) ;
+   un point sur les coffres et les portes encore fermés de ces salles (Diego, choix C). Les cachettes restent cachées. */
+const FLOORS=['-1','RC','1','2'].filter(f=>FL[f]);
+const FLOORCOL=Object.assign({'-1':'#6e3c20','RC':'#c8662b','1':'#efb21c','2':'#f6b886'},DECO.mapCol);
+const MAPC={wall:'#80858f',stairs:'#ee91b6',ladder:'#c9a8ec',violet:'#7a3cb0',red:'#b82a2a',chest:'#f2c230'};
+function mapKnown(f){
+  const s=FL[f],kn=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){if(s.hidden.has(i))continue;const r=s.room[i];if((r>=0&&s.seenR.has(r))||s.seenC.has(i))kn[i]=1;}
+  return kn;
+}
+/* dessine l'étage f, cases bx..bx+tw, by..by+th, à pp pixels par case ; big : points et numéros d'étage */
+function paintMap(c,f,pp,bx,by,tw,th,big){
+  const s=FL[f],g=s.grid,kn=mapKnown(f),fc=FLOORCOL[f]||FLOORCOL.RC,marks=[];
+  const near=(x,y,d8)=>{for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!d8&&dx&&dy)continue;const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<W&&ny<H&&kn[ny*W+nx])return true;}return false;};
+  for(let y=Math.max(0,by);y<Math.min(H,by+th);y++)for(let x=Math.max(0,bx);x<Math.min(W,bx+tw);x++){
+    const i=y*W+x,ch=s.hidden.has(i)?'#':g[y][x];
+    if(ch===' ')continue;
+    let col=null;
+    if(ch==='#'||ch==='s'){if(near(x,y,true))col=MAPC.wall;}
+    else if(kn[i]||near(x,y,false)){
+      col=ch==='@'?MAPC.stairs:ch==='H'?MAPC.ladder:(ch==='v'||ch==='Z')?MAPC.violet:(ch==='r'||ch==='n')?MAPC.red:ch==='j'?'#f2c82a':ch==='D'?'#15121c':fc;   /* entrée E : couleur du sol ; j porte jaune fermée, D trou */
+      if(ch==='r'||ch==='n'||ch==='Z')marks.push([ch==='Z'?'vdoor':'door',x,y]);
+      if(ch==='@'||ch==='H'){const L=LINKS[f+','+x+','+y];if(L)marks.push(['link',x,y,L.f]);}
+    }
+    if(col){c.fillStyle=col;c.fillRect((x-bx)*pp,(y-by)*pp,pp,pp);}
+  }
+  for(const h of s.chests)if(!h.open&&kn[h.ty*W+h.tx])marks.push(['chest',h.tx,h.ty]);
+  for(const [k,x,y,to] of marks){
+    const X=(x-bx)*pp,Y=(y-by)*pp;
+    if(!big){if(k==='chest'){c.fillStyle=MAPC.chest;c.fillRect(X,Y,pp,pp);}continue;}
+    if(k==='link'){
+      const t=FLOORTAG[to]||to,fs=Math.max(Math.round(7*dpr),Math.round(pp*.55));
+      c.font=fs+"px 'Press Start 2P',monospace";const w=c.measureText(t).width+fs*.5;
+      const lx=clamp(X+pp*.85,0,c.canvas.width-w),ly=clamp(Y-fs*.9,0,c.canvas.height-fs*1.3);
+      c.fillStyle='rgba(0,0,0,.8)';c.fillRect(lx,ly,w,fs*1.3);
+      c.fillStyle=k==='link'&&g[y][x]==='H'?MAPC.ladder:MAPC.stairs;c.fillText(t,lx+fs*.25,ly+fs*1.1);
+      continue;
+    }
+    c.beginPath();c.arc(X+pp/2,Y+pp/2,Math.max(2,pp*(k==='chest'?.34:.3)),0,6.283);
+    c.fillStyle=k==='chest'?MAPC.chest:k==='vdoor'?'#c77cff':'#ff5a4a';c.fill();
+    c.lineWidth=Math.max(1,pp*.1);c.strokeStyle=k==='chest'?'#000':'#fff';c.stroke();
+  }
+  return marks;
+}
+/* mini-carte : l'étage pré-rendu à 3 pixels par case (refait seulement si mapVer ou l'étage changent),
+   une fenêtre de MINI_W x MINI_H cases autour du héros, héros clignotant ; redessinée quand le héros change de case */
+const MINI_PP=3,MINI_W=24,MINI_H=18;
+let miniPre=null,miniVer=-1,miniF=null,miniKey='',miniK=1;
+function miniResize(){
+  const m=$('mini');m.width=MINI_W*MINI_PP;m.height=MINI_H*MINI_PP;
+  /* un pixel de la mini-carte = un nombre entier de pixels physiques ; ~96 px CSS sur téléphone, ~144 sur tablette */
+  miniK=Math.max(1,Math.round((ZOOM>1?132:96)/(MINI_W*MINI_PP)*dpr));
+  m.style.width=(m.width*miniK/dpr)+'px';m.style.height=(m.height*miniK/dpr)+'px';miniKey='';
+}
+function updMini(){
+  if(miniVer!==mapVer||miniF!==cur){
+    miniVer=mapVer;miniF=cur;miniKey='';
+    if(!miniPre){miniPre=document.createElement('canvas');miniPre.width=W*MINI_PP;miniPre.height=H*MINI_PP;}
+    const c=miniPre.getContext('2d');c.clearRect(0,0,miniPre.width,miniPre.height);paintMap(c,cur,MINI_PP,0,0,W,H,false);
+  }
+  const tx=Math.floor(player.x/T),ty=Math.floor(player.y/T),bl=Math.floor(tAnim*3)%2,key=tx+','+ty+','+bl;
+  if(key===miniKey)return;
+  miniKey=key;
+  const m=$('mini'),c=m.getContext('2d');
+  c.clearRect(0,0,m.width,m.height);c.fillStyle='rgba(8,6,12,.55)';c.fillRect(0,0,m.width,m.height);
+  const ox=(Math.floor(MINI_W/2)-tx)*MINI_PP,oy=(Math.floor(MINI_H/2)-ty)*MINI_PP;
+  c.drawImage(miniPre,ox,oy);
+  const hx=ox+tx*MINI_PP,hy=oy+ty*MINI_PP;
+  c.fillStyle='#000';c.fillRect(hx-1,hy-1,MINI_PP+2,MINI_PP+2);
+  c.fillStyle=bl?'#ffffff':'#4be06a';c.fillRect(hx,hy,MINI_PP,MINI_PP);
+}
+/* écran Carte : ouvert depuis le jeu (bouton Carte, touche M, bouton du haut) ou depuis la pause (CARTE).
+   Le jeu reste figé (mode 'map', update n'est pas appelé). Fermer revient là d'où on vient. */
+let mapFrom='play',mapF=null,mapPre=null,mapBox=null,mapPP=8,mapBlink=-1;
+function openMap(){
+  if(mode==='play'){mapFrom='play';$('say').classList.remove('on');attackReq=useReq=false;}
+  else if(mode==='pause')mapFrom='pause';
+  else return;
+  mode='map';mapF=cur;showMap();snd('ok');
+}
+function closeMap(){
+  if(mode!=='map')return;
+  sfx(400,.08,'triangle',.04,-100);
+  if(mapFrom==='pause'){mode='pause';showPause('mapgo');return;}
+  $('card').classList.remove('wide');$('overlay').hidden=true;mode='play';if(sayT>0)$('say').classList.add('on');
+}
+/* Start (ou P) dans la carte : la carte se ferme et la pause s'ouvre (Diego, 20/12/2026) */
+function mapToPause(){
+  if(mode!=='map')return;
+  sfx(400,.08,'triangle',.04,-100);
+  mode='pause';showPause(mapFrom==='pause'?'mapgo':'resume');
+}
+function mapTab(d){const i=FLOORS.indexOf(mapF);setMapTab(FLOORS[(i+d+FLOORS.length)%FLOORS.length]);}
+function setMapTab(f){if(mode!=='map'||f===mapF||!FL[f])return;mapF=f;snd('tick');showMap();}
+function showMap(){
+  const card=$('card'),f=mapF,nm=(FLOORNAME[f]||f).replace(/\.$/,'');
+  card.classList.add('wide');
+  card.innerHTML='<h1>Carte du palais</h1><div class="tabs" role="tablist">'
+    +FLOORS.map(t=>'<button class="tab'+(t===f?' on':'')+'" type="button" role="tab" aria-selected="'+(t===f)+'" data-f="'+t+'" style="box-shadow:inset 0 -6px 0 '+FLOORCOL[t]+'">'+esc(FLOORTAG[t]||t)+'</button>').join('')
+    +'</div><p class="kicker">'+pxT(nm)+'</p>'
+    +'<div id="mapbox"><canvas id="mapcv" aria-label="Plan de l\'étage"></canvas><p id="mapnone" hidden>Tu n\'es pas encore allé à cet étage.</p></div>'
+    +'<ul class="mleg"><li>'+img(HART.stand.d,'')+'Tu es ici</li><li><i class="dot" style="background:'+MAPC.chest+'"></i>coffre fermé</li>'
+    +'<li><i class="dot" style="background:#ff5a4a;border-color:#fff"></i>porte fermée</li><li><i class="dot" style="background:#c77cff;border-color:#fff"></i>porte violette fermée</li><li><i style="background:'+MAPC.stairs+'"></i>escalier</li>'
+    +'<li><i style="background:'+MAPC.ladder+'"></i>échelle</li></ul>'
+    +'<button class="btn" id="mapback" type="button">'+(mapFrom==='pause'?'RETOUR':'RETOUR AU JEU')+'</button>'
+    +'<p class="padonly">'+crossSvg()+' ou gâchettes : étage · '+diaSvg(3)+' fermer</p>';
+  $('overlay').hidden=false;
+  card.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setMapTab(b.dataset.f)));
+  $('mapback').addEventListener('click',closeMap);
+  menuSel=0;$('mapback').classList.add('sel');menuAt=performance.now();
+  layoutMap();
+}
+/* taille du plan : un nombre entier de pixels physiques par case, le plus grand qui tient dans l'écran */
+function layoutMap(){
+  const cvm=$('mapcv');if(!cvm)return;
+  const f=mapF,fb=FL[f].bb||(FL[f].bb=floorBox(f));
+  const bx=fb.x0/T,by=fb.y0/T,tw=(fb.x1-fb.x0)/T,th=(fb.y1-fb.y0)/T;
+  mapBox={bx,by,tw,th};
+  cvm.style.width=cvm.style.height='0px';
+  const card=$('card'),rest=card.scrollHeight;
+  const aw=card.clientWidth-36-6,ah=$('overlay').clientHeight-24-rest-8;
+  mapPP=Math.max(2,Math.floor(Math.min(aw/tw,Math.max(60,ah)/th)*dpr));
+  cvm.width=tw*mapPP;cvm.height=th*mapPP;
+  cvm.style.width=(cvm.width/dpr)+'px';cvm.style.height=(cvm.height/dpr)+'px';
+  mapPre=mk(cvm.width,cvm.height,c=>paintMap(c,f,mapPP,bx,by,tw,th,true));
+  $('mapnone').hidden=floorSeen(f);
+  mapBlink=-1;drawMapScreen();
+}
+function drawMapScreen(){
+  const cvm=$('mapcv');if(!cvm||!mapPre)return;
+  const c=cvm.getContext('2d');c.imageSmoothingEnabled=false;
+  c.clearRect(0,0,cvm.width,cvm.height);c.drawImage(mapPre,0,0);
+  if(mapF!==cur||!floorSeen(mapF))return;
+  /* le héros clignote (image normale / silhouette blanche) : toujours visible, facile à repérer */
+  const hs=Math.max(Math.round(mapPP*1.8),Math.round(18*dpr)),hx=Math.round((player.x/T-mapBox.bx)*mapPP-hs/2),hy=Math.round((player.y/T-mapBox.by)*mapPP-hs*.72);
+  c.drawImage(mapBlink?FL_W.hurt:HART.stand.d,hx,hy,hs,hs);
+}
+function mapTick(){const b=Math.floor(tAnim*3)%2;if(b!==mapBlink){mapBlink=b;drawMapScreen();}}
+/* écran titre : CONTINUER (choisi d'abord) et NOUVELLE PARTIE s'il y a une partie sauvegardée, sinon JOUER ;
+   INSTALLER L'APPLI quand Chrome le propose. titleView : 'main' (titre) ou 'confirm' (effacer la partie ?) */
+let titleView='main';
+function showTitle(){
+  titleView='main';
+  const TT=DECO.titre||{kicker:'Bonnet-Vert et l\'<span class="ea">E</span>pée aux 3 bijoux',intro:'Les fourmis ont volé les trois bijoux de l\'épée !<br>Le premier est caché dans leur palais.<br>Entre par le couloir orange, tout en bas.<br>Bats la reine, trouve le roi, reprends le bijou !'};
+  const head='<span data-banner="titre"></span><h1>Palais des fourmis</h1><p class="kicker">'+TT.kicker+'</p><p class="intro">'+TT.intro+'</p>',sv=readSave();
+  const inst=installEvt?[{id:'inst',label:'INSTALLER L\'APPLI',cls:'alt',onClick:doInstall}]:[];
+  if(CHOIX){
+    /* page sans paramètre : CONTINUER reprend le couple palais/héros joué en dernier (ou Bonnet-Vert au palais 1) ;
+       JOUER et NOUVELLE PARTIE mènent au choix du palais puis du héros (rien n'est effacé ici) */
+    const c=titleCouple();
+    if(c)showCard(head+legendHtml()+'<p class="small">'+pxT('Partie en cours : palais '+c.p+' avec '+HEROES[c.h].nom+', '+fmt(+c.sv.time||0)+' de jeu'+(c.sv.fin?', palais terminé':'')+'.')+'</p>',
+      'cont','CONTINUER',()=>{if(c.p===PALAIS&&c.h===HERO_ID)continueGame(c.sv);else goCouple(c.p,c.h,'suite');},[{id:'newg',label:'NOUVELLE PARTIE',cls:'alt',onClick:showChoixPalais}].concat(inst));
+    else showCard(head+legendHtml(),'play','JOUER',showChoixPalais,inst);
+    return;
+  }
+  /* URL directe (?palais= ou ?heros=) : titre du couple de l'URL, comme avant ; AUTRE PALAIS ouvre le choix */
+  const autre=[{id:'autre',label:'AUTRE PALAIS',cls:'alt',onClick:showChoixPalais}];
+  if(sv)showCard(head+legendHtml()+'<p class="small">'+pxT('Partie en cours : '+fmt(+sv.time||0)+' de jeu'+(sv.fin?', palais terminé':'')+'.')+'</p>',
+    'cont','CONTINUER',()=>continueGame(sv),[{id:'newg',label:'NOUVELLE PARTIE',cls:'alt',onClick:askNew}].concat(inst,autre));
+  else showCard(head+legendHtml(),'play','JOUER',()=>startPlay(),inst.concat(autre));
+}
+/* couple proposé par CONTINUER sur la page sans paramètre : le dernier joué s'il a une sauvegarde, sinon celui de la page */
+function titleCouple(){
+  const d=readProg().dernier,l=[],own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+  if(d&&typeof d==='object'&&PALAIS_JEU.includes(d.palais)&&typeof d.heros==='string'&&own(HEROES,d.heros))l.push({p:d.palais,h:d.heros});
+  l.push({p:PALAIS,h:HERO_ID});
+  for(const c of l){c.sv=readSaveOf(c.p,c.h);if(c.sv)return c;}
+  return null;
+}
+/* écran de choix (étape 7) : le palais (avec son bijou, gagné ou non), puis le héros (sprite et une ligne de capacités) ;
+   les boutons passent par showCard (doigt, manette, clavier comme les autres menus). Le choix recharge la page. */
+function showChoix(html,list,back){
+  showCard(html,list[0].id,list[0].label,list[0].onClick,list.slice(1).map(b=>Object.assign({cls:'choix'},b)).concat([back]));
+  $(list[0].id).classList.add('choix');
+}
+function showChoixPalais(){
+  titleView='palais';
+  const list=PALAIS_JEU.map(p=>{const D=DECOS[LEVELS[p].id]||{},f=LEVELS[p].fin&&palaisFini(p);
+    return {id:'pal-'+p,label:img(IC.bijou,'i32'+(f?'':' non'))+'<span>PALAIS '+esc(p)+'<small>'+esc(D.nom||'')+(f?' · bijou gagné':'')+'</small></span>',onClick:()=>showChoixHeros(p)};});
+  showChoix('<h1>Choisis le palais</h1>',list,{id:'back',label:'RETOUR',cls:'alt',onClick:showTitle});
+}
+function showChoixHeros(p){
+  titleView='heros';
+  const D=DECOS[LEVELS[p].id]||{};
+  const list=Object.keys(HEROES).map(h=>({id:'her-'+h,label:img(ART[HEROES[h].art].stand.d,'i32')+'<span>'+esc(HEROES[h].nom.toUpperCase())+'<small>'+esc(HEROES[h].capa||'')+'</small></span>',onClick:()=>goCouple(p,h,'jouer')}));
+  showChoix('<h1>'+pxT('Choisis ton héros')+'</h1><p>Palais '+esc(p)+(D.nom?' : '+esc(D.nom):'')+'.</p>',list,{id:'back',label:'RETOUR',cls:'alt',onClick:showChoixPalais});
+}
+function goCouple(p,h,go){location.replace(location.pathname+'?palais='+encodeURIComponent(p)+'&heros='+encodeURIComponent(h)+'&go='+go);}
+/* au chargement : go=suite → CONTINUER ce couple ; go=jouer → partir tout de suite s'il n'a pas de sauvegarde,
+   sinon son écran titre (CONTINUER / NOUVELLE PARTIE) ; sans go, l'écran titre */
+function boot(){
+  if(!GO){showTitle();return;}
+  const q=new URLSearchParams(location.search);q.delete('go');
+  try{history.replaceState(null,'',location.pathname+'?'+q);}catch(e){}
+  const sv=readSave();
+  if(GO==='suite'&&sv)continueGame(sv);
+  else if(!sv)startPlay();
+  else showTitle();
+}
+/* NOUVELLE PARTIE : on demande avant d'effacer ; NON (choisi d'abord) revient au titre */
+function askNew(){
+  titleView='confirm';
+  showCard('<h1>Nouvelle partie ?</h1><p>Ta partie sauvegardée sera effacée et tu recommenceras au début du palais.</p>',
+    'keep','NON, RETOUR',showTitle,[{id:'erase',label:'OUI, EFFACER',cls:'alt',onClick:()=>{clearSave();startPlay();}}]);
+}
+function startPlay(msg){
+  $('overlay').hidden=true;titleView='';attackReq=useReq=false;mode='play';saveOn=true;markDernier();
+  toast(msg||FLOORNAME[cur],2.5);saveNow();
+}
+function continueGame(sv){
+  try{applySave(sv);}catch(e){clearSave(true);location.reload();return;}   /* sauvegarde illisible : on la met de côté */
+  respawn();startPlay('On reprend ! '+FLOORNAME[cur]);
+  if(finished&&!won)win();   /* bijou pris mais « Bravo ! » jamais vu : on le montre une fois */
+}
+function reopenViolet(f){const g=FL[f].grid;let n=0;for(const r of g)for(let x=0;x<r.length;x++)if(r[x]==='Z'){r[x]='v';n++;}if(n&&f===cur)staticDirty=true;}
+function die(){
+  mode='dead';hideSay();snd('death');
+  /* palais à essais (palais 2) : une mort = un essai de moins ; à 0, la sauvegarde est effacée et le palais recommence */
+  if(ESSAIS){
+    essais=Math.max(0,essais-1);updateEssais();
+    if(essais<=0){
+      saveOn=false;clearSave();
+      showCard('<h1>Plus d\'essais !</h1><p>Le palais recommence depuis le début, avec '+ESSAIS+' essais.</p>','again','RECOMMENCER',()=>goCouple(PALAIS,HERO_ID,'jouer'));
+      return;
+    }
+    saveNow();
+  }
+  showCard('<h1>'+pxT(DECO.mort||'Les fourmis t\'ont eu')+'</h1><p>Tu reprends au dernier point de sauvegarde touché, ou à l\'entrée du palais.</p>'+(ESSAIS?'<p>'+(essais>1?'Il te reste '+essais+' essais.':'Il te reste un dernier essai !')+'</p>':''),'retry','REPRENDRE',()=>{
+    const df=cur;respawn();
+    /* après une mort (Diego) : les blocs verts de l'étage où l'on meurt reviennent à leur place,
+       et les portes violettes refermées de cet étage et de l'étage de reprise se rouvrent */
+    resetRoom(df,null,false);
+    reopenViolet(df);if(cur!==df)reopenViolet(cur);
+    $('overlay').hidden=true;mode='play';saveNow();
+  });
+}
+/* reprise (mort ou CONTINUER) : le héros repart du dernier point de sauvegarde touché, cœurs pleins, un instant à l'abri */
+function respawn(){
+  const sp=SAVES[cpI]||SAVES[0],p=player;search=null;
+  if(sp.f!==cur){useFloor(sp.f);updateFloor();toast(FLOORNAME[cur],2.5);}
+  cam.init=false;p.room=null;p.pushG=null;p.from=null;
+  p.x=(sp.x+.5)*T;p.y=(sp.y+.5)*T;p.lock=sp.f+','+sp.x+','+sp.y;p.onS=true;p.onSave=SAVEKEY[cpI]||SAVEKEY[0];p.tx=undefined;
+  p.hp=p.max;p.inv=1.5;p.atk=0;p.kb=0;p.fallT=0;p.fallTo=null;
+  resetBosses();clearAllShots();for(const f in FL)tidyFloor(f);updateHearts();
+}
+/* un boss encore vivant revient à sa place avec tous ses points de vie (pas de combat à moitié gagné qui bloque),
+   ses petites fourmis disparaissent ; un boss vaincu le reste */
+function resetBosses(){
+  for(const b of allBosses){
+    if(b.dead)continue;
+    Object.assign(b,{hp:b.max,x:b.sx,y:b.sy,awake:false,spoke:false,talkT:0,flash:0,kb:0,spawnT:1});
+    Object.assign(b,BOSSK[b.type].ext());   /* état du comportement (roi : marche ; roi scorpion : marche, queue d'abord) */
+  }
+  for(const f in FL){const a=FL[f].ants;for(let i=a.length-1;i>=0;i--)if(a[i].minion)a.splice(i,1);}
+}
+/* bulle de dialogue des boss : bandeau en haut, le jeu continue */
+let sayT=0;
+/* portrait du boss dans la bulle : le haut du sprite 64 x 64 (tête et couronne) */
+const PORTRAIT={};
+function portrait(kind){
+  if(!PORTRAIT[kind]){const src=kind==='q'?ART.queen[0]:kind==='z'?ART.roiScorpion.idle[0]:ART.king[0];PORTRAIT[kind]=mk(40,40,c=>{c.fillStyle='#2a2236';c.fillRect(0,0,40,40);c.drawImage(src,12,0,40,40,0,3,40,40);});}
+  return PORTRAIT[kind];
+}
+function say(b,txt){const e=$('say');e.innerHTML='<div class="box">'+img(portrait(b.kind),'pt')+'<div class="tx"><b>'+pxT(b.name)+'</b><span>'+pxT('« '+txt+' »')+'</span></div></div>';e.classList.add('on');sayT=3;snd('talk');}
+/* bijou pris : téléportation à l'entrée (ligne depart), puis écran de fin */
+let finT=0,bijouT=0,finished=false,won=false;
+function finish(){
+  if(finished)return;finished=true;markFini();  /* une seule fois : après « Continuer à explorer », rien ne relance la fin */
+  const p=player;hideSay();tidyFloor(cur);clearAllShots();
+  if(cur!==ST.f){resetRoom(cur,null,false);useFloor(ST.f);}
+  p.room=null;
+  p.x=(ST.x+.5)*T;p.y=(ST.y+.5)*T;p.tx=undefined;p.from=null;p.kb=0;p.lock=ST.f+','+ST.x+','+ST.y;p.onS=true;
+  cpI=0;p.onSave=SAVEKEY[0];cam.init=false;updateFloor();saveNow();   /* l'entrée redevient le point de reprise */
+  burst(p.x,p.y,'#fff3b0',24,120);snd('save');
+  toast('Pouf ! Te voilà à l\'entrée du palais.',2.5);finT=2.5;p.inv=Math.max(p.inv||0,finT+.1);
+}
+function fmt(t){const m=Math.floor(t/60),s=Math.floor(t%60);return m+' min '+(s<10?'0':'')+s+' s';}
+/* écran de fin (une seule fois) : CONTINUER À EXPLORER (choisi par défaut) rend la main au héros, à l'entrée,
+   avec tout ce qu'il a (objets, cœurs, clés, coffres, portes, murs cassés, boss vaincus, bijou, temps) ; REJOUER recharge */
+function win(){
+  if(won)return;won=true;saveNow();markFini();   /* fin gardée : l'écran de fin ne revient pas après un rechargement */
+  mode='win';hideSay();
+  /* textes du palais (DECOS : finTitre, fin) et nombre réel de bijoux gagnés (palais-progres + sauvegardes finies) */
+  const html=LV.fin?'<span data-banner="fin"></span><h1>'+pxT(DECO.finTitre||'Bravo !')+'</h1><p class="intro">'+pxT((DECO.fin?DECO.fin+' : ':'')+bijouxTxt(nbBijoux()))+'</p><p>Temps de jeu : '+fmt(playTime)+'.</p>'
+    :'<span data-banner="fin"></span><h1>Palais nettoyé</h1><p>La reine et le roi fourmi sont vaincus. Temps de jeu : '+fmt(playTime)+'.</p>';
+  showCard(html,'explore','CONTINUER À EXPLORER',keepExploring,[{id:'again',label:'REJOUER',cls:'alt',onClick:()=>{location.reload();}}]);
+}
+function keepExploring(){
+  if(mode!=='win')return;
+  saveNow();
+  $('overlay').hidden=true;attackReq=useReq=false;mode='play';player.inv=Math.max(player.inv||0,1.5); /* comme après une mort : un instant à l'abri */
+  toast('Le palais est à toi : explore tout !',2.5);
+}
+
+/* ---------- sauvegarde (étape 7, Diego 20/12/2026 : A + C) ----------
+   Sauvegarde automatique dans le navigateur (localStorage, marche hors ligne dans l'appli installée), une par palais :
+   clé « palais-sauvegarde:<id du niveau> », JSON versionné {v, id, …}. Ce qui est gardé : objets et compteurs,
+   cœurs max, magie, objet choisi, temps de jeu, dernier point de sauvegarde, et par étage les portes à clé ouvertes,
+   murs secrets cassés, coffres ouverts, pots cassés, fourmis du plan vaincues, potions prises, objets laissés au sol
+   (clé, bijou…), salles vues ; boss vaincus, fin du palais. Positions repérées par les cases (x,y) : une sauvegarde
+   reste lisible si le plan change un peu. Pas gardés : blocs verts (reviennent à leur place), portes violettes
+   (se rouvrent), petites fourmis de la reine, butin au hasard au sol. Sauvegarde : à chaque coffre, clé, porte,
+   objet, boss, changement d'étage, point de sauvegarde, pause, passage en arrière-plan, et toutes les 15 s.
+   Données illisibles, d'une autre version ou d'un autre niveau : ignorées (écran titre avec JOUER seulement). */
+/* une sauvegarde par palais et par héros : Bonnet-Vert garde la clé d'avant (palais-sauvegarde:<palais>),
+   les autres héros ajoutent leur nom (palais-sauvegarde:<palais>:l-1) */
+const HERO_ID=Object.keys(HEROES).find(k=>HEROES[k]===HERO);
+const SAVE_V=1,SAVE_ID=String(LV.id||('palais-'+PALAIS)),SAVE_KEY='palais-sauvegarde:'+SAVE_ID+(HERO_ID==='bonnet-vert'?'':':'+HERO_ID);
+let saveOn=false,saveT=0,autoT=0;   /* saveOn : rien n'est écrit avant JOUER / CONTINUER / NOUVELLE PARTIE */
+function readSave(){return readSaveAt(SAVE_KEY,SAVE_ID);}
+/* sauvegarde d'un autre couple palais/héros (écran titre sans paramètre, bijoux) : même clé et mêmes contrôles */
+function saveKeyOf(p,h){return 'palais-sauvegarde:'+String(LEVELS[p].id||('palais-'+p))+(h==='bonnet-vert'?'':':'+h);}
+function readSaveOf(p,h){return readSaveAt(saveKeyOf(p,h),String(LEVELS[p].id||('palais-'+p)));}
+/* progression entre palais (étape 7) : localStorage « palais-progres » = {v:1, finis:{"1":["bonnet-vert"],…},
+   dernier:{palais,heros}}. finis : palais terminés (bijou pris) et par quels héros ; dernier : couple joué en dernier
+   (CONTINUER de la page sans paramètre). Les sauvegardes déjà finies (fin:true, d'avant cette clé) comptent aussi. */
+const PROG_KEY='palais-progres';
+const PALAIS_JEU=Object.keys(LEVELS).filter(k=>k!=='essai'&&!String(LEVELS[k].id||'').startsWith('essai'));
+function readProg(){
+  try{const d=JSON.parse(localStorage.getItem(PROG_KEY)||'null');
+    if(d&&typeof d==='object'&&d.v===1){if(!d.finis||typeof d.finis!=='object'||Array.isArray(d.finis))d.finis={};return d;}}catch(e){}
+  return {v:1,finis:{}};
+}
+function writeProg(f){const d=readProg();f(d);try{localStorage.setItem(PROG_KEY,JSON.stringify(d));}catch(e){}}
+function palaisFini(p){
+  const l=readProg().finis[p];if(Array.isArray(l)&&l.length)return true;
+  return Object.keys(HEROES).some(h=>{const s=readSaveOf(p,h);return !!(s&&s.fin===true);});
+}
+function nbBijoux(){return PALAIS_JEU.filter(p=>LEVELS[p].fin&&palaisFini(p)).length;}
+function bijouxTxt(n){return n+(n>1?' bijoux':' bijou')+' sur 3. '+(n>=3?'L\'épée a ses 3 bijoux !':n===2?'Un dernier palais t\'attend encore…':'Deux palais t\'attendent encore…');}
+function markFini(){
+  if(!LV.fin||!PALAIS_JEU.includes(PALAIS))return;
+  writeProg(d=>{const l=Array.isArray(d.finis[PALAIS])?d.finis[PALAIS]:[];if(!l.includes(HERO_ID))l.push(HERO_ID);d.finis[PALAIS]=l;});
+}
+function markDernier(){if(PALAIS_JEU.includes(PALAIS))writeProg(d=>{d.dernier={palais:PALAIS,heros:HERO_ID};});}
+function readSaveAt(key,id){
+  try{
+    const d=JSON.parse(localStorage.getItem(key)||'null');
+    if(!d||typeof d!=='object'||d.v!==SAVE_V||d.id!==id||!d.inv||typeof d.inv!=='object'||!d.fl||typeof d.fl!=='object')return null;
+    return d;
+  }catch(e){return null;}
+}
+function clearSave(bad){
+  try{if(bad){const r=localStorage.getItem(SAVE_KEY);if(r)localStorage.setItem(SAVE_KEY+':illisible',r);}localStorage.removeItem(SAVE_KEY);}catch(e){}
+}
+function saveNow(){
+  if(!saveOn)return;saveT=0;autoT=0;
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(saveData()));}catch(e){}
+}
+function saveSoon(){if(saveOn&&saveT<=0)saveT=.4;}   /* regroupe les changements d'une même action */
+function saveData(){
+  const xy=k=>[k%W,Math.floor(k/W)],fl={};
+  for(const f in FL){
+    const s=FL[f],g0=LV.floors[f],open=[];
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++)if('rns'.includes(g0[y][x])&&s.grid[y][x]==='.')open.push([x,y]);
+    fl[f]={open,chests:s.chests.filter(c=>c.open).map(c=>[c.tx,c.ty]),pots:s.pots.filter(o=>!o.alive).map(o=>[o.tx,o.ty]),
+      ants:[...s.deadA],potions:[...s.potT],drops:s.drops.filter(d=>d.keep).map(d=>[Math.round(d.x),Math.round(d.y),d.k]),
+      rooms:[...s.seenR].map(r=>s.rcell[r]).filter(k=>k!=null).map(xy),cells:[...s.seenC].map(xy)};
+  }
+  const c=SAVES[cpI]||SAVES[0];
+  return {v:SAVE_V,id:SAVE_ID,date:new Date().toISOString(),cp:[c.f,c.x,c.y],hp:player.hp,max:player.max,inv:Object.assign({},inv),
+    magic:Math.round(magic*100)/100,sel,time:Math.round(playTime*10)/10,fin:finished,won,blue:bRaised,
+    bosses:allBosses.filter(b=>b.dead).map(b=>[b.f,b.kind,Math.round(b.sx),Math.round(b.sy)]),fl,...(ESSAIS?{essais}:{})};
+}
+/* remet la partie sauvegardée d'aplomb ; chaque valeur est vérifiée (type, bornes, case du plan), le reste est ignoré */
+function applySave(d){
+  const L=v=>Array.isArray(v)?v:[];
+  const P=v=>Array.isArray(v)&&Number.isInteger(v[0])&&Number.isInteger(v[1])&&v[0]>=0&&v[1]>=0&&v[0]<W&&v[1]<H;
+  const num=(v,a,b,def)=>typeof v==='number'&&isFinite(v)?clamp(v,a,b):def;
+  for(const k in inv){const v=d.inv[k];if(typeof v!==typeof inv[k])continue;inv[k]=typeof v==='number'?(isFinite(v)?clamp(Math.floor(v),0,999):inv[k]):v;}
+  player.max=Math.round(num(d.max,HP0,HERO.maxHp,HP0)/2)*2;
+  if(ESSAIS)essais=Math.round(num(d.essais,1,ESSAIS,ESSAIS));player.hp=player.max;
+  magic=num(d.magic,0,MAGIC,magic);playTime=num(d.time,0,1e8,0);
+  if(Number.isInteger(d.sel)&&d.sel>=0)sel=d.sel;
+  finished=d.fin===true;won=d.won===true;   /* fin sans écran de fin (rechargé pendant les 2,5 s) : continueGame le montre */bRaised=d.blue===true;bProg=bRaised?1:0;
+  for(const b of L(d.bosses)){if(!Array.isArray(b))continue;const m=allBosses.find(x=>x.f===b[0]&&x.kind===b[1]&&Math.round(x.sx)===b[2]&&Math.round(x.sy)===b[3]);if(m)m.dead=true;}
+  for(const f in FL){
+    const o=d.fl[f];if(!o||typeof o!=='object')continue;
+    const s=FL[f],g0=LV.floors[f],has=(list,x,y)=>L(list).some(q=>P(q)&&q[0]===x&&q[1]===y);
+    for(const q of L(o.open)){if(!P(q))continue;const [x,y]=q,ch=g0[y][x];if(ch==='s'){if(s.grid[y][x]==='s')revealSecret(f,x,y);}else if(ch==='r'||ch==='n')s.grid[y][x]='.';}
+    for(const c of s.chests)if(has(o.chests,c.tx,c.ty))c.open=true;
+    for(const po of s.pots)if(po.alive&&has(o.pots,po.tx,po.ty)){po.alive=false;s.occ.delete(po.ty*W+po.tx);}
+    const da=new Set(L(o.ants).filter(k=>typeof k==='string'));
+    for(let i=s.ants.length-1;i>=0;i--)if(s.ants[i].o&&da.has(s.ants[i].o)){s.deadA.add(s.ants[i].o);s.ants.splice(i,1);}
+    const pt=new Set(L(o.potions).filter(k=>typeof k==='string'));
+    for(let i=s.potions.length-1;i>=0;i--){const k=s.potions[i].tx+','+s.potions[i].ty;if(pt.has(k)){s.potT.add(k);s.potions.splice(i,1);}}
+    /* objets posés au sol (palais 2) : la sauvegarde dit lesquels restent (ceux ramassés n'y sont plus) */
+    if(Array.isArray(o.drops))for(let i=s.drops.length-1;i>=0;i--)if(s.drops[i].sol)s.drops.splice(i,1);
+    for(const q of L(o.drops))if(Array.isArray(q)&&typeof q[0]==='number'&&isFinite(q[0])&&typeof q[1]==='number'&&isFinite(q[1])&&typeof q[2]==='string'&&(ICON[q[2]]||/^fleche:\d+$/.test(q[2])))
+      s.drops.push({x:clamp(q[0],0,W*T),y:clamp(q[1],0,H*T),t:0,k:q[2],keep:true});
+    for(const q of L(o.rooms))if(P(q)){const r=s.room[q[1]*W+q[0]];if(r>=0)s.seenR.add(r);}
+    for(const q of L(o.cells))if(P(q))s.seenC.add(q[1]*W+q[0]);
+  }
+  if(Array.isArray(d.cp)){const i=SAVEKEY.indexOf(d.cp.join(','));cpI=i>=0?i:0;}
+  updJaunes(true);   /* portes jaunes : ouvertes si leurs scorpions sont déjà vaincus */
+  staticDirty=true;mapVer++;updateHearts();updateInv();updateMode();updateMagicBar();
+}
+/* point de sauvegarde touché : il devient le point de reprise, la partie est écrite tout de suite */
+function touchSave(i){
+  cpI=i;saveNow();toast('Partie sauvegardée',2);snd('save');
+  const sp=SAVES[i];burst((sp.x+.5)*T,(sp.y+.5)*T,'#8fe6ff',12,70);
+}
+addEventListener('pagehide',()=>saveNow());
+
+/* ---------- entrées : couche unique « input » (clavier, tactile, manette) ----------
+   Tous les appareils écrivent dans les mêmes variables : keys (clavier), jx/jy (joystick tactile), gx/gy (manette),
+   attackReq / useReq / cycleItem() / pauseGame(). La manette est lue à chaque image (input.poll, Gamepad API,
+   mapping « standard ») ; on raisonne par POSITION de bouton, jamais par lettre (8BitDo inverse A/B et X/Y).
+     standard : stick gauche (zone morte 0,25) ou croix 12-15 = bouger ; 0 bas = épée ; 1 droite = objet ;
+                2 gauche, 4 5 6 7 (gâchettes) = changer d'objet ; 9 Start = pause ; 3 haut = carte.
+     menus    : croix/stick = choisir ; 0 bas = valider ; 9 Start = valider (pause : reprendre).
+     pause    : en plus, 3 haut = carte ; 2, 4-7 = changer d'objet.
+     carte    : croix/stick gauche-droite ou 4 5 6 7 = étage ; 0, 1 ou 3 = fermer ; 9 Start = fermer et ouvrir la pause.
+     repli si mapping !== 'standard' (manette en mode inconnu) : mêmes numéros 0-7, Start = 9 ou 11,
+                stick = axes 0/1, croix = boutons 12-15 s'ils existent, sinon « hat » sur l'axe 9.
+   L'interface suit l'appareil utilisé en dernier : classe dev-touch / dev-kbd / dev-pad sur <body>. */
+const BUILD='__BUILD__';   /* hash du contenu, injecté par tools/build.py (le même que la version du service worker) */
+const PAD_DEAD=.25;
+const HAT=[[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]];
+/* losange des 4 boutons de face, le rond i allumé (0 bas, 1 droite, 2 gauche, 3 haut) ; croix directionnelle ; Start */
+function diaSvg(i){
+  const c=[[11,18],[18,11],[4,11],[11,4]];
+  return '<svg class="dia" viewBox="0 0 22 22" aria-hidden="true">'+c.map((p,k)=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3.2"'+(k===i?' class="on"':'')+'/>').join('')+'</svg>';
+}
+function crossSvg(){return '<svg class="dia" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 2h6v6h6v6h-6v6H8v-6H2V8h6z" style="fill:var(--gold);stroke:#000;stroke-width:1.2"/></svg>';}
+function startSvg(){return '<svg class="stp" viewBox="0 0 22 12" aria-hidden="true"><rect x="2" y="2" width="18" height="8" rx="4"/></svg>';}
+function readPad(g){
+  const B=g.buttons||[],A=g.axes||[],bt=i=>!!(B[i]&&B[i].pressed),b=[];
+  for(let i=0;i<18;i++)b[i]=bt(i);
+  let x=A[0]||0,y=A[1]||0;const m=Math.hypot(x,y);
+  if(m<PAD_DEAD){x=y=0;}else{const k=Math.min(1,(m-PAD_DEAD)/(1-PAD_DEAD))/m;x*=k;y*=k;}
+  let dx=0,dy=0;
+  if(g.mapping==='standard'||B.length>15){dx=(b[15]?1:0)-(b[14]?1:0);dy=(b[13]?1:0)-(b[12]?1:0);}
+  else if(A.length>9&&Math.abs(A[9])<=1.05){const h=HAT[Math.round((A[9]+1)*3.5)%8];dx=h[0];dy=h[1];}
+  if(g.mapping!=='standard')b[9]=b[9]||bt(11);
+  if(dx||dy){x=dx;y=dy;}
+  return {b,x,y};
+}
+const input={
+  dev:'',prev:[],navDir:0,navT:0,warned:false,
+  /* bouton d'attaque TENU (en plus du front attackReq) : bouton ÉPÉE/TIR tactile, bouton du bas (0) de la manette,
+     Espace / J / X / Entrée au clavier. fireRaw = tenu physiquement ; fireHeld = tenu et compté (pas de fireLock).
+     Seul le canon de L-1 s'en sert (charge) ; l'épée de Bonnet-Vert reste à l'appui. */
+  touchFire:false,padFire:false,
+  fireRaw(){return this.touchFire||this.padFire||!!(keys.Space||keys.KeyJ||keys.KeyX||keys.Enter);},
+  fireHeld(){return !fireLock&&this.fireRaw();},
+  /* appareil utilisé en dernier : change l'interface (commandes tactiles ou aide manette) */
+  use(d){
+    if(this.dev===d)return;this.dev=d;
+    const c=document.body.classList;c.remove('dev-touch','dev-kbd','dev-pad');c.add('dev-'+d);
+    if(d!=='pad'){gx=gy=0;}
+    if(cv)resize();
+  },
+  /* un clavier Bluetooth (ex. Logitech K400) peut se déclarer manette sans mapping : on l'ignore dès qu'une vraie manette standard est là */
+  pads(){try{const l=[...(navigator.getGamepads?navigator.getGamepads():[])].filter(g=>g&&g.connected);
+    const std=l.filter(g=>g.mapping==='standard');return std.length?std:l;}catch(e){return [];}},
+  poll(dt){
+    const list=this.pads();
+    if(!list.length&&!this.prev.length)return;
+    const b=[];let x=0,y=0;
+    for(const g of list){const r=readPad(g);r.b.forEach((v,i)=>{b[i]=b[i]||v;});if(Math.hypot(r.x,r.y)>Math.hypot(x,y)){x=r.x;y=r.y;}}
+    const pv=this.prev,press=i=>b[i]&&!pv[i];
+    this.padFire=!!b[0];
+    if(b.some(Boolean)||x||y)this.use('pad');
+    if(b.some((v,i)=>v&&!pv[i]))AUD.unlock('pad');   /* son : un bouton de manette compte comme premier geste si Chrome le permet */
+    const trig=press(4)||press(5)||press(6)||press(7);
+    if(mode==='play'){
+      if(this.dev==='pad'||x||y){gx=x;gy=y;}
+      if(press(0))attackReq=true;
+      if(press(1))useReq=true;
+      if(press(2)||trig)cycleItem();
+      if(press(9))pauseGame();
+      else if(press(3))openMap();
+    }else if(mode==='map'){
+      gx=gy=0;
+      const d=x<-.5?-1:x>.5?1:0,code=d?'x'+d:'';
+      this.navT-=dt;
+      if(d&&(code!==this.navDir||this.navT<=0)){mapTab(d);this.navT=code===this.navDir?.3:.45;}
+      this.navDir=code;
+      if(press(4)||press(6))mapTab(-1);else if(press(5)||press(7))mapTab(1);
+      if(press(9))mapToPause();
+      else if(press(0)||press(1)||press(3))closeMap();
+    }else{
+      gx=gy=0;
+      const dy=y<-.5?-1:y>.5?1:0,dx=dy?0:(x<-.5?-1:x>.5?1:0),code=dy?'y'+dy:dx?'x'+dx:'';
+      this.navT-=dt;
+      if(code&&(code!==this.navDir||this.navT<=0)){menuMove(dx,dy);this.navT=code===this.navDir?.18:.45;}
+      this.navDir=code;
+      if(mode==='pause'){
+        if(press(9)){if(performance.now()-menuAt>=350)resumeGame();}
+        else if(press(0))menuGo();
+        else if(press(3))openMap();
+        else if(press(2)||trig)cycleItem();
+      }else if(press(0)||press(9))menuGo();
+    }
+    this.prev=list.length?b:[];
+  },
+};
+let noteTimer=0;
+/* message système en haut de l'écran (au-dessus des menus) ; onTap : le message devient un bouton */
+function note(msg,sec,onTap){
+  const n=$('note');n.innerHTML=pxT(msg);n.classList.add('on');n.classList.toggle('tap',!!onTap);
+  n.onclick=onTap?()=>{onTap();}:null;
+  clearTimeout(noteTimer);if(sec)noteTimer=setTimeout(()=>n.classList.remove('on'),sec*1000);
+}
+function padHint(){
+  $('padhint').innerHTML='<div>'+diaSvg(0)+'<span>'+pxT(HERO.arme==='canon'?'Tir':'Épée')+'</span></div><div>'+diaSvg(1)+'<span>Objet</span></div>'
+    +'<div>'+diaSvg(2)+'<span>Changer</span></div><div>'+diaSvg(3)+'<span>Carte</span></div><div>'+startSvg()+'<span>Pause</span></div>';
+}
+addEventListener('gamepadconnected',e=>{
+  const g=e.gamepad;input.use('pad');
+  if(g&&g.mapping!=='standard'&&!input.pads().some(q=>q.mapping==='standard')){note('Manette connectée. Boutons non standard : correspondance de secours, certains boutons peuvent manquer.',5);}
+  else note('Manette connectée',2.5);
+});
+addEventListener('gamepaddisconnected',()=>{
+  if(!input.pads().length){pauseGame();note('Manette déconnectée',3);if(input.dev==='pad')input.use(DEV0);}
+});
+/* toucher l'écran réaffiche les commandes tactiles ; la souris compte comme le clavier */
+addEventListener('pointerdown',e=>input.use(e.pointerType==='mouse'?'kbd':'touch'),true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseGame();saveNow();}});
+const DEV0=matchMedia('(hover:hover) and (pointer:fine)').matches?'kbd':'touch';
+
+/* ---------- application installable (PWA) : service worker (sw.js, réseau d'abord) et bouton « Installer » ---------- */
+let installEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(mode==='title'&&titleView==='main')showTitle();});
+addEventListener('appinstalled',()=>{installEvt=null;if(mode==='title'&&titleView==='main')showTitle();note('Appli installée : elle est sur l\'écran d\'accueil.',4);});
+function doInstall(){
+  if(!installEvt)return;const ev=installEvt;installEvt=null;
+  ev.prompt();(ev.userChoice||Promise.resolve()).then(()=>{if(mode==='title'&&titleView==='main')showTitle();});
+}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+  const hadSW=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    /* appli restée ouverte longtemps : on revérifie à chaque retour au premier plan */
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{});});
+  }).catch(()=>{});
+  /* un nouveau service worker a pris la main (nouveau build sur le Pi) alors que cette page tournait déjà */
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadSW)note('Nouvelle version : touche pour recharger',0,()=>location.reload());});
+}
+
+/* ---------- commandes ---------- */
+let menuKey=null;
+addEventListener('keydown',e=>{
+  keys[e.code]=true;input.use('kbd');
+  if(e.code==='KeyF'&&!e.repeat)setFx(!fxOn,'manuel');
+  if(e.code==='KeyN'&&!e.repeat){setSnd(AUD.mode+1);if(mode==='play')toast(SND_NAMES[AUD.mode],1.5);}
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  /* écran Carte : flèches gauche/droite = étage ; Échap, M, Entrée, Espace = fermer ; P (comme Start) = fermer et ouvrir la pause */
+  if(mode==='map'){
+    if(e.repeat)return;
+    if(e.code==='ArrowLeft'||e.code==='KeyA')mapTab(-1);
+    else if(e.code==='ArrowRight'||e.code==='KeyD')mapTab(1);
+    else if(e.code==='KeyP'){mapToPause();}
+    else if(['Escape','KeyM','Enter','Space'].includes(e.code)){e.preventDefault();menuKey=e.code;closeMap();}
+    return;
+  }
+  /* menus (titre, mort, fin, pause) : flèches pour choisir, Entrée ou Espace pour valider, Échap/P pour reprendre ;
+     pause : M = carte, R = changer d'objet */
+  if(mode!=='play'){
+    if(e.repeat&&(e.code==='Enter'||e.code==='Space'))return;
+    if(e.code==='ArrowUp'||e.code==='KeyW')menuMove(0,-1);
+    else if(e.code==='ArrowDown'||e.code==='KeyS')menuMove(0,1);
+    else if(e.code==='ArrowLeft'||e.code==='KeyA')menuMove(-1,0);
+    else if(e.code==='ArrowRight'||e.code==='KeyD')menuMove(1,0);
+    else if(e.code==='Enter'||e.code==='Space'){e.preventDefault();menuKey=e.code;menuGo();}
+    else if((e.code==='Escape'||e.code==='KeyP')&&!e.repeat)resumeGame();
+    else if(mode==='pause'&&!e.repeat&&e.code==='KeyM')openMap();
+    else if(mode==='pause'&&!e.repeat&&e.code==='KeyR')cycleItem();
+    return;
+  }
+  if(e.repeat&&e.code===menuKey)return; /* touche qui a fermé un menu, encore tenue : pas de coup d'épée */
+  if((e.code==='Escape'||e.code==='KeyP')&&!e.repeat){pauseGame();return;}
+  if(e.code==='KeyM'&&!e.repeat){openMap();return;}
+  if(e.code==='Space'||e.code==='KeyJ'||e.code==='KeyX'||e.code==='Enter')attackReq=true;
+  if(e.code==='KeyE'&&mode==='play'&&!e.repeat)useReq=true;
+  if(e.code==='KeyR'&&mode==='play'&&!e.repeat)cycleItem();
+});
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.code===menuKey)menuKey=null;});
+/* fenêtre quittée touche enfoncée : le keyup n'arrivera pas, on relâche tout (sinon le canon resterait en charge) */
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;input.touchFire=false;});
+(function pads(){
+  const st=$('stick'),kn=$('knob');let pid=null;
+  function setV(e){
+    const r=st.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+    let dx=e.clientX-cx,dy=e.clientY-cy;const m=Math.hypot(dx,dy),max=r.width/2-10;
+    if(m>max){dx=dx/m*max;dy=dy/m*max;}
+    kn.style.transform='translate('+dx+'px,'+dy+'px)';
+    jx=Math.abs(dx)<8?0:dx/max;jy=Math.abs(dy)<8?0:dy/max;
+  }
+  st.addEventListener('pointerdown',e=>{pid=e.pointerId;st.setPointerCapture(pid);setV(e);e.preventDefault();});
+  st.addEventListener('pointermove',e=>{if(e.pointerId===pid)setV(e);});
+  const end=e=>{if(e.pointerId===pid){pid=null;jx=jy=0;kn.style.transform='';}};
+  st.addEventListener('pointerup',end);st.addEventListener('pointercancel',end);
+  $('slot').addEventListener('pointerdown',e=>{if(mode==='play')useReq=true;e.preventDefault();});
+  $('cyc').addEventListener('pointerdown',e=>{if(mode==='play')cycleItem();e.preventDefault();});
+  $('fxb').addEventListener('click',e=>{setFx(!fxOn,'manuel');e.currentTarget.blur();});
+  $('sndb').addEventListener('click',e=>{setSnd(AUD.mode+1);if(mode==='play')toast(SND_NAMES[AUD.mode],1.5);e.currentTarget.blur();});
+  $('pzb').addEventListener('click',e=>{e.currentTarget.blur();pauseGame();});
+  $('mapb').addEventListener('click',e=>{e.currentTarget.blur();openMap();});
+  const at=$('atk');
+  at.addEventListener('pointerdown',e=>{at.classList.add('down');input.touchFire=true;if(mode==='play')attackReq=true;e.preventDefault();});
+  const up=()=>{at.classList.remove('down');input.touchFire=false;};
+  at.addEventListener('pointerup',up);at.addEventListener('pointercancel',up);at.addEventListener('pointerleave',up);
+})();
+addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- boucle ---------- */
+let last=0;
+function frame(ts){
+  const raw=last?ts-last:16.7,dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+  tAnim+=dt;
+  input.poll(dt);
+  if(mode!=='play'&&toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('on');}
+  /* surveillance des images/s : sous ~45 pendant 3 s avec les effets, on les coupe */
+  if(raw>0&&raw<250){fxEma+=(raw-fxEma)*.08;if(fxOn&&fxAuto&&mode==='play'&&!document.hidden){fxSlow=fxEma>1000/45?fxSlow+raw/1000:0;if(fxSlow>3)setFx(false,'auto');}}
+  if(mode==='play'){update(dt);player.hurtT=Math.max(0,(player.hurtT||0)-dt);player.blkT=Math.max(0,(player.blkT||0)-dt);}
+  else{for(const a of ants)if(a.hp>0&&a.flash>0)a.flash=0;fireLock=true;player.chg=-1;}
+  draw();
+  updMini();
+  audioTick();
+  if(mode==='map')mapTick();
+  requestAnimationFrame(frame);
+}
+/* L-1 : le gros bouton et les aides montrent le canon (TIR) au lieu de l'épée */
+if(HERO.arme==='canon'){
+  const at=$('atk');at.textContent='TIR';at.setAttribute('aria-label','Tir du canon (tenir pour charger)');
+  $('kbd').textContent=$('kbd').textContent.replace('Espace : épée','Espace : tir (tenir pour charger)');
+}
+setup();resize();updateHearts();updateFloor();updateMode();initInv();updateInv();updateMagicBar();setFx(fxOn);padHint();sndUI();input.use(DEV0);boot();
+/* lecture seule pour les tests automatiques (tools/test_input.py) ; die() pour tester REPRENDRE à la manette */
+window.__palaisTest={state:()=>({mode,tx:Math.floor(player.x/T),ty:Math.floor(player.y/T),cp:SAVEKEY[cpI],finished,won,boots:inv.boots,bigkey:inv.bigkey,
+    chestsOpen:Object.values(FL).reduce((n,s)=>n+s.chests.filter(c=>c.open).length,0),saveKey:SAVE_KEY,saves:SAVEKEY,
+    queen:(b=>b?{hp:b.hp,max:b.max,dead:b.dead,awake:b.awake,home:b.x===b.sx&&b.y===b.sy}:null)(allBosses.find(b=>b.kind==='q')),
+    x:player.x,y:player.y,cd:player.cd,sel,bomb:inv.bomb,dev:input.dev,menuSel,build:BUILD,
+    hp:player.hp,max:player.max,palais:PALAIS,heros:HERO.nom,arme:HERO.arme,
+    fireRaw:input.fireRaw(),fireHeld:input.fireHeld(),fireLock,chg:player.chg>=0?player.chg:-1,capsule:inv.capsule,arc:inv.arc,arrow:inv.arrow,
+    chests:chests.map(c=>({tx:c.tx,ty:c.ty,open:c.open})),dir:player.dir,
+    shots:shots.map(s=>({k:s.k,dmg:s.dmg,x:Math.round(s.x),y:Math.round(s.y),vx:Math.round(s.vx),vy:Math.round(s.vy)})),
+    ants:ants.filter(a=>a.hp>0).map(a=>({x:Math.round(a.x),y:Math.round(a.y),hp:a.hp,k:a.k,o:a.o||null})),
+    lasers:lasers.map(l=>({k:l.k||'laser',x:Math.round(l.x),y:Math.round(l.y)})),trap:trapState(),fallT:player.fallT||0,
+    zboss:(b=>b?{hp:b.hp,max:b.max,dead:b.dead,awake:b.awake,st:b.st,x:Math.round(b.x),y:Math.round(b.y),home:b.x===b.sx&&b.y===b.sy}:null)(allBosses.find(b=>b.kind==='z')),
+    drops:drops.map(d=>({k:d.k,x:Math.round(d.x),y:Math.round(d.y)})),palaisList:Object.keys(LEVELS),floor:cur,bijou:inv.bijou,key:inv.key,coin:inv.coin,time:playTime,bossesDead:allBosses.filter(b=>b.dead).length,
+    menu:menuBtns().map(b=>b.textContent),essais:ESSAIS?essais:null,bijoux:nbBijoux(),choix:CHOIX,titleView,magic,items:itemList(),mapF:mode==='map'?mapF:null,mapFrom,
+    seen:Object.fromEntries(FLOORS.map(f=>[f,FL[f].seenR.size+FL[f].seenC.size])),mapVer,
+    mapScale:mode==='map'?mapPP:0,mini:[$('mini').width,$('mini').height]}),
+  setMagic:v=>{magic=v;updateMagicBar();},
+  /* pour les captures : visite des salles sans jouer (toutes les salles atteignables d'un étage, cachettes exclues) */
+  explore:f=>{const s=FL[f];for(let i=0;i<W*H;i++){if(s.hidden.has(i))continue;const r=s.room[i];if(r>=0)s.seenR.add(r);}mapVer++;},
+  give:c=>give(c),
+  /* L-1 : vider l'étage de ses fourmis (test du tir sans fourmi qui gêne) */
+  clearAnts:()=>{ants.length=0;},
+  /* placer les fourmis vivantes (dans l'ordre) au centre des cases données : tests du tir sans dépendre de leur marche */
+  antsTo:pts=>{const al=ants.filter(a=>a.hp>0);pts.forEach((q,i)=>{const a=al[i];if(a){a.x=q[0]*T+T/2;a.y=q[1]*T+T/2;}});return al.length;},
+  /* palais 2 : case d'un étage ; vaincre tous les ennemis d'un étage (comme au combat : comptés vaincus, portes
+     jaunes) ; blesser le roi scorpion sans le tuer ; garder le héros en vie (tests longs) */
+  tile:(f,x,y)=>FL[f].grid[y][x],
+  killAll:(f,keep)=>{let n=0;for(const a of FL[f].ants)if(a.hp>0){if(keep>0){keep--;continue;}a.hp=0;n++;if(a.o)FL[f].deadA.add(a.o);}updJaunes(false);return n;},
+  hitZ:n=>{const b=allBosses.find(b=>b.kind==='z'&&!b.dead);if(b){b.hp=Math.max(1,b.hp-n);b.awake=true;}},
+  heal:()=>{player.hp=player.max;updateHearts();},
+  /* essais du palais 2 : en poser n (test de « Plus d'essais ! ») */
+  /* portes violettes : pour chaque porte v, les salles voisines et si elles ont des ennemis (test de la règle) */
+  violets:()=>{const r=[];for(const f in FL){const s=FL[f];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(LV.floors[f][y][x]==='v'){
+    const side=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>s.room[(y+dy)*W+x+dx]).filter(k=>k>=0);
+    r.push({f,x,y,rooms:side.map(k=>[k,roomHasEnemies(k,f)])});}}return r;},
+  setEssais:n=>{if(ESSAIS){essais=n;updateEssais();}},
+  /* points de la carte d'un étage (types) ; refermer une porte violette de l'étage f (test du point violet) */
+  mapMarks:f=>paintMap(mk(1,1,()=>{}).getContext('2d'),f,1,0,0,W,H,false).map(m=>m[0]),
+  closeViolet:f=>{const g=FL[f].grid;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(g[y][x]==='v'){g[y][x]='Z';mapVer++;return [x,y];}return null;},
+  /* fin du palais sans jouer : bosses vaincus, bijou compté, téléportation puis écran de fin (comme en vrai) */
+  /* sauvegarde : aller sur une case (changement d'étage compris), ouvrir un coffre de l'étage courant, blesser la reine, écrire */
+  tp:(f,x,y)=>{if(mode!=='play'||!FL[f])return;if(f!==cur){tidyFloor(cur);resetRoom(cur,null,false);useFloor(f);updateFloor();}
+    const p=player;p.x=(x+.5)*T;p.y=(y+.5)*T;p.tx=undefined;p.kb=0;p.lock=f+','+x+','+y;p.onS=true;cam.init=false;},
+  openChest:(x,y)=>{const ch=chests.find(c=>c.tx===x&&c.ty===y);if(ch)openChest(ch);return !!ch;},
+  hitQueen:n=>{const b=allBosses.find(b=>b.kind==='q'&&!b.dead);if(b){b.hp=Math.max(1,b.hp-n);b.awake=true;b.x+=20;}},
+  /* son : réveiller le roi (son air à lui) ; rend son étage */
+  wakeKing:()=>{const b=allBosses.find(b=>b.kind==='k'&&!b.dead);if(!b)return null;b.awake=true;return b.f;},
+  saveNow:()=>saveNow(),
+  fin:()=>{if(mode!=='play')return;for(const b of allBosses)b.dead=true;if(LV.fin){if(!finished)inv.bijou++;finish();}},
+  hurt:()=>{if(mode==='play'&&player.hp>2)player.hp-=2;updateHearts();},die:()=>{if(mode==='play')die();},say:t=>{if(mode==='play'&&allBosses.length)say(allBosses[0],t);},sayT:()=>sayT,
+  /* son : état du contexte, réglage, air en cours, notes et bruitages posés (pour vérifier sans haut-parleur) */
+  renderWav:(n,sec)=>AUD.renderWav(n,sec),
+  audio:()=>({ctx:AUD.ctx?AUD.ctx.state:null,mode:AUD.mode,song:AUD.songName,playing:!!AUD.song,notes:AUD.notes,sfx:AUD.sfxN,errors:AUD.errors,lastErr:AUD.lastErr||'',duck:AUD.duck,want:AUD.want})};
+addEventListener('resize',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe(cv);
+requestAnimationFrame(frame);
+})();
+</script>
